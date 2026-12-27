@@ -1,0 +1,283 @@
+import { buildGrid } from '../engine/board.js';
+import { sendWave, portName } from '../engine/wave.js';
+
+import { questionText, answerText, answerHex } from '../engine/game.js';
+import { cellName } from '../engine/board.js';
+import { boardSVG } from './board-view.js';
+import { GemEditor, reasonText } from './placement.js';
+import { ask } from './dialog.js';
+
+const TOOLS = `
+  <button type="button" data-tool="rot">Tourner</button>
+  <button type="button" data-tool="flip">Retourner</button>
+  <button type="button" data-tool="remove">Retirer</button>`;
+
+const netText = {
+  lost: 'Connexion perdue, nouvelle tentative…', offline: 'Service de connexion injoignable, nouvelle tentative…',
+  notfound: 'Adversaire introuvable, nouvelle tentative…', blocked: 'Liaison bloquée par le réseau, nouvelle tentative…',
+  connecting: 'Connexion…', waiting: 'En attente de l’adversaire…', left: 'L’adversaire a quitté la partie.',
+  full: 'Cette partie est déjà complète.',
+};
+const netBanner = (session) => {
+  const s = session.room?.status;
+  return s && s !== 'open' ? `<p class="banner" role="status">${netText[s] ?? ''}</p>` : '';
+};
+
+/** Écran de placement de sa propre mine. */
+export function placementScreen(root, session, { home }) {
+  root.innerHTML = `
+    <header class="bar"><button type="button" class="back" aria-label="Accueil">‹</button><h1>Cachez vos gemmes</h1></header>
+    <div class="net"></div>
+    <div class="board-box"></div>
+    <section class="panel">
+      <div class="tools">${TOOLS}</div>
+      <div class="tray"></div>
+      <p class="hint" role="status"></p>
+      <div class="row">
+        <button type="button" class="ghost" data-act="random">Au hasard</button>
+        <button type="button" class="main" data-act="ok">Valider ma mine</button>
+      </div>
+    </section>`;
+  const $ = (s) => root.querySelector(s);
+  const update = () => {
+    const waiting = session.stage === 'waiting';
+    const { check } = editor;
+    const left = session.ids.length - Object.keys(session.mine).length;
+    $('.net').innerHTML = netBanner(session);
+    $('[data-act=ok]').disabled = !check.ok || waiting;
+    $('[data-act=random]').disabled = waiting;
+    $('.hint').textContent = waiting ? 'Mine validée. L’adversaire termine la sienne…'
+      : reasonText(check) || (left ? 'Glissez chaque gemme sur la grille. Touchez une gemme choisie pour la tourner.' : 'Placement valable.');
+    $('.hint').classList.toggle('warn', Boolean(reasonText(check)));
+  };
+  const editor = new GemEditor({
+    board: $('.board-box'), tray: $('.tray'), tools: $('.tools'), ids: session.ids, layout: session.mine,
+    canEdit: () => session.stage === 'placing', onChange: () => session.changed(),
+  });
+  root.onclick = (e) => {
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    if (act === 'random') editor.tool('random');
+    if (act === 'ok' && editor.check.ok && session.stage === 'placing') session.ready(session.mine);
+    if (e.target.closest('.back')) home();
+  };
+  update();
+  return () => { editor.render(); update(); };
+}
+
+const OUTCOME = {
+  win: { solved: 'Vous avez localisé toutes les gemmes.', wrong: 'L’adversaire s’est trompé dans sa proposition.', lastWrong: 'Votre proposition était exacte, et l’adversaire a manqué son dernier tour.' },
+  lose: { solved: 'L’adversaire a localisé toutes vos gemmes.', wrong: 'Votre proposition contenait une erreur.', lastWrong: 'L’adversaire avait trouvé, et votre dernière proposition était fausse.' },
+};
+
+/** Écran de jeu, puis de fin de partie. */
+export function playScreen(root, session, { home }) {
+  root.innerHTML = `
+    <header class="bar"><button type="button" class="back" aria-label="Accueil">‹</button><h1 class="status" role="status"></h1><span class="score"></span></header>
+    <div class="net"></div>
+    <nav class="tabs"><button type="button" data-view="foe">Mine adverse</button><button type="button" data-view="mine">Ma mine</button></nav>
+    <div class="board-box" data-for="foe"></div>
+    <div class="board-box" data-for="mine"></div>
+    <section class="panel">
+      <div class="result"></div>
+      <div class="foe-panel">
+        <div class="seg"></div>
+        <div class="probe"><div class="action"></div></div>
+        <div class="notes">
+          <div class="tools">${TOOLS}<button type="button" data-tool="clear">Effacer</button></div>
+          <div class="tray"></div>
+          <p class="hint"></p>
+          <button type="button" class="main wide" data-act="solve">Proposer cette solution</button>
+        </div>
+      </div>
+      <h2 class="log-title"></h2>
+      <ol class="log"></ol>
+    </section>`;
+  const $ = (s) => root.querySelector(s);
+  let view = 'foe';
+  let mode = 'probe'; // probe | notes
+  let sel = null;
+  let shown = null; // entrée du journal dont on affiche le trajet
+  let seen = session.log.length;
+  let flash = null;
+
+  const isOver = () => session.state.phase === 'over';
+  const truth = () => isOver() && session.theirs && mode === 'probe';
+
+  const knowledge = (by) => {
+    const ports = {};
+    const cells = {};
+    for (const e of session.log) {
+      if (e.by !== by) continue;
+      if (e.q.t === 'wave') {
+        ports[e.q.p] = { a: e.a, to: e.a.exit };
+        if (!e.a.absorbed) ports[e.a.exit] = { a: e.a, to: e.q.p };
+      }
+      if (e.q.t === 'cell') cells[e.q.c] = e.a.gem;
+    }
+    return { ports, cells };
+  };
+  const pathOf = (layout) => {
+    if (!shown || shown.q.t !== 'wave') return {};
+    const path = [];
+    sendWave(buildGrid(layout), shown.q.p, path);
+    return { path, pathHex: answerHex(shown.q, shown.a) };
+  };
+
+  const editor = new GemEditor({
+    board: $('[data-for=foe]'), tray: $('.tray'), tools: $('.tools'), ids: session.ids, layout: session.notes.gems,
+    canEdit: () => mode === 'notes' && !isOver(),
+    decor: () => {
+      const k = knowledge(session.me);
+      if (truth()) {
+        return { ...k, cells: {}, gems: Object.entries(session.theirs).map(([id, pos]) => ({ id, pos })), ...pathOf(session.theirs) };
+      }
+      return { ...k, marks: session.notes.marks, sel: mode === 'probe' ? sel : null, flash };
+    },
+    onPoint: (t) => {
+      if (mode !== 'probe' || isOver()) return;
+      sel = t;
+      editor?.render();
+      action();
+    },
+    onTap: (t) => {
+      if (mode !== 'notes' || isOver() || t?.cell === undefined) return;
+      const { marks } = session.notes;
+      const next = { undefined: 'x', x: 'o', o: undefined }[marks[t.cell]];
+      if (next) marks[t.cell] = next; else delete marks[t.cell];
+      session.changed();
+    },
+    onChange: () => session.changed(),
+  });
+
+  function action() {
+    const box = $('.action');
+    const { turn, phase } = session.state;
+    const mineTurn = turn === session.me && !session.pending;
+    if (phase === 'last' && turn === session.me) {
+      box.innerHTML = `<p>L’adversaire a trouvé votre mine. C’est votre dernier tour : une proposition exacte arrache l’égalité.</p>
+        <div class="row"><button type="button" class="ghost" data-act="pass">Renoncer</button><button type="button" class="main" data-act="notes">Préparer ma solution</button></div>`;
+      return;
+    }
+    const q = !sel ? null : sel.port !== undefined ? { t: 'wave', p: sel.port } : { t: 'cell', c: sel.cell };
+    const known = q && session.log.find((e) => e.by === session.me && e.q.t === q.t && e.q.p === q.p && e.q.c === q.c);
+    let last = '';
+    const mineLog = session.log.filter((e) => e.by === session.me && e.q.t !== 'solve');
+    const shownEntry = known ?? (!sel && mineLog.at(-1));
+    if (shownEntry) {
+      const hex = answerHex(shownEntry.q, shownEntry.a);
+      last = `<p class="answer"><i style="background:${hex ?? 'transparent'}"></i><span><b>${questionText(shownEntry.q)}</b> ${answerText(shownEntry.q, shownEntry.a)}</span></p>`;
+    }
+    const label = !q ? 'Choisissez un repère ou une case'
+      : q.t === 'wave' ? `Envoyer l’onde depuis ${portName(q.p)}` : `Sonder la case ${cellName(q.c)}`;
+    box.innerHTML = `${last}<button type="button" class="main wide" data-act="ask" ${q && mineTurn ? '' : 'disabled'}>${session.pending ? 'Réponse en cours…' : label}</button>`;
+  }
+
+  function log() {
+    const by = view === 'foe' ? session.me : session.foe;
+    const list = session.log.map((e, i) => ({ e, i })).filter(({ e }) => e.by === by).reverse();
+    const canTrace = view === 'mine' || truth();
+    $('.log-title').textContent = view === 'foe' ? 'Mes réponses' : 'Ce que l’adversaire sait';
+    $('.log').innerHTML = list.map(({ e, i }) => {
+      const hex = answerHex(e.q, e.a);
+      const inner = `<i style="background:${hex ?? 'transparent'}"></i><b>${questionText(e.q)}</b><span>${answerText(e.q, e.a)}</span>`;
+      return `<li>${canTrace && e.q.t === 'wave'
+        ? `<button type="button" data-log="${i}" class="${shown === e ? 'on' : ''}">${inner}<em>trajet</em></button>` : `<div>${inner}</div>`}</li>`;
+    }).join('') || `<li class="none">${view === 'foe' ? 'Aucune question posée pour l’instant.' : 'L’adversaire n’a encore rien demandé.'}</li>`;
+  }
+
+  function result() {
+    const { phase, winner, reason } = session.state;
+    if (phase !== 'over') { $('.result').innerHTML = ''; return; }
+    const kind = winner === 'draw' ? 'draw' : winner === session.me ? 'win' : 'lose';
+    const title = { win: 'Gagné !', lose: 'Perdu', draw: 'Égalité' }[kind];
+    const text = kind === 'draw' ? 'Vous avez trouvé tous les deux. Rejouez pour vous départager.' : OUTCOME[kind][reason];
+    let check = '';
+    if (session.mode === 'net') {
+      check = session.verdict === 'ok' ? '<p class="fine">Mine adverse vérifiée : elle n’a pas changé et toutes les réponses étaient justes.</p>'
+        : session.verdict === 'bad' ? '<p class="fine warn">Attention : la mine révélée ne correspond pas aux réponses reçues.</p>'
+          : '<p class="fine">En attente de la mine adverse…</p>';
+    }
+    const again = session.wantRematch ? 'En attente de l’adversaire…' : session.theyWantRematch ? 'Accepter la revanche' : 'Revanche';
+    $('.result').innerHTML = `<div class="card ${kind}"><h2>${title}</h2><p>${text}</p>${check}
+      <div class="row"><button type="button" class="ghost" data-act="home">Accueil</button>
+      <button type="button" class="main" data-act="again" ${session.wantRematch ? 'disabled' : ''}>${again}</button></div></div>`;
+  }
+
+  function update() {
+    if (session.log.length > seen) {
+      const e = session.log.at(-1);
+      seen = session.log.length;
+      if (e.by === session.me) {
+        sel = null;
+        flash = e.q.t === 'wave' ? [e.q.p, ...(e.a.absorbed ? [] : [e.a.exit])] : null;
+        setTimeout(() => { flash = null; }, 1500);
+        navigator.vibrate?.(30);
+      }
+      if (isOver()) { mode = 'probe'; view = 'foe'; }
+    }
+    const { turn, phase } = session.state;
+    const over = phase === 'over';
+    $('.status').textContent = over ? 'Partie terminée'
+      : turn === session.me ? (phase === 'last' ? 'Votre dernier tour' : 'À vous de jouer')
+        : phase === 'last' ? 'Dernier tour adverse…' : 'L’adversaire réfléchit…';
+    $('.status').classList.toggle('mine', turn === session.me);
+    $('.score').textContent = `${session.score[session.me]} – ${session.score[session.foe]}`;
+    $('.score').setAttribute('aria-label', `Score : vous ${session.score[session.me]}, adversaire ${session.score[session.foe]}`);
+    $('.net').innerHTML = netBanner(session);
+    for (const b of root.querySelectorAll('[data-view]')) b.classList.toggle('on', b.dataset.view === view);
+    $('[data-for=foe]').hidden = view !== 'foe';
+    $('[data-for=mine]').hidden = view !== 'mine';
+    $('.foe-panel').hidden = view !== 'foe';
+    $('.seg').innerHTML = [['probe', over ? 'Solution' : 'Sonder'], ['notes', over ? 'Mes notes' : 'Noter et proposer']]
+      .map(([m, t]) => `<button type="button" data-mode="${m}" class="${mode === m ? 'on' : ''}">${t}</button>`).join('');
+    $('.probe').hidden = mode !== 'probe' || over;
+    $('.notes').hidden = mode !== 'notes' || over;
+    editor.render();
+    if (view === 'mine') {
+      $('[data-for=mine]').innerHTML = boardSVG({
+        ...knowledge(session.foe), cells: {}, gems: Object.entries(session.mine).map(([id, pos]) => ({ id, pos })), ...pathOf(session.mine),
+      });
+    }
+    const { check } = editor;
+    const why = reasonText(check);
+    const mineTurn = turn === session.me && !session.pending;
+    $('.hint').textContent = why || (check.ok
+      ? (mineTurn ? 'Solution complète. Une seule erreur fait perdre la partie.' : 'Solution complète. Attendez votre tour pour la proposer.')
+      : 'Posez vos hypothèses. Touchez une case vide pour la marquer d’une croix ou d’un rond.');
+    $('.hint').classList.toggle('warn', Boolean(why));
+    $('[data-act=solve]').disabled = !check.ok || !mineTurn;
+    action();
+    log();
+    result();
+  }
+
+  root.onclick = async (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.matches('.back')) { home(); return; }
+    if (b.dataset.view) { view = b.dataset.view; shown = null; update(); }
+    if (b.dataset.mode) { mode = b.dataset.mode; shown = null; sel = null; update(); }
+    if (b.dataset.log) {
+      const entry = session.log[b.dataset.log];
+      shown = shown === entry ? null : entry;
+      update();
+      if (shown) $('.board-box:not([hidden])').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+    const { act } = b.dataset;
+    if (act === 'ask' && sel) {
+      flash = null;
+      session.ask(sel.port !== undefined ? { t: 'wave', p: sel.port } : { t: 'cell', c: sel.cell });
+    }
+    if (act === 'notes') { mode = 'notes'; update(); }
+    if (act === 'pass' && await ask('Renoncer au dernier tour ?', 'L’adversaire gagnera la partie.', 'Renoncer')) session.ask({ t: 'pass' });
+    if (act === 'solve' && await ask('Proposer cette solution ?', 'Si une seule gemme est mal placée, vous perdez la partie.', 'Proposer')) {
+      session.ask({ t: 'solve', layout: structuredClone(session.notes.gems) });
+    }
+    if (act === 'again') session.rematch();
+    if (act === 'home') home();
+  };
+  update();
+  return update;
+}
+
+export { netText };

@@ -1,0 +1,255 @@
+import { AiSession, NetSession, loadSave, clearSave } from '../session.js';
+import { Room } from '../net/room.js';
+import { newCode, newToken, readCode, joinLink, codeFromLink, CODE_LENGTH } from '../net/protocol.js';
+import { placementScreen, playScreen, netText } from './play.js';
+import { rulesScreen } from './rules.js';
+import { gemSVG } from './board-view.js';
+import { ask } from './dialog.js';
+
+const root = document.getElementById('app');
+const PREFS = 'echo-gemmes.options';
+const prefs = { level: 'medium', clear: false, black: false, ...JSON.parse(localStorage.getItem(PREFS) ?? '{}') };
+const savePrefs = () => localStorage.setItem(PREFS, JSON.stringify(prefs));
+
+let session = null;
+let room = null;
+
+function screen(name) {
+  root.className = `screen-${name}`;
+  root.onclick = null;
+  root.oninput = null;
+  root.onsubmit = null;
+  window.scrollTo(0, 0);
+}
+
+/** Affiche l'écran qui correspond à l'étape de la partie. */
+function openSession() {
+  let shown = null;
+  let refresh = null;
+  session.onchange = () => {
+    const stage = session.stage === 'playing' ? 'playing' : 'placing';
+    const key = stage + session.gameNo;
+    if (key !== shown) {
+      shown = key;
+      screen(stage);
+      refresh = (stage === 'playing' ? playScreen : placementScreen)(root, session, { home: quit });
+    } else refresh();
+  };
+  session.onchange();
+}
+
+async function quit() {
+  const over = session.stage === 'playing' && session.state.phase === 'over';
+  if (session.mode === 'net') {
+    if (!over && session.room.status !== 'left'
+      && !await ask('Quitter la partie ?', 'La partie en ligne sera abandonnée pour les deux joueurs.', 'Quitter', 'Rester')) return;
+    clearSave();
+  } else if (over || session.stage !== 'playing') clearSave();
+  session.leave();
+  session = null;
+  room = null;
+  home();
+}
+
+function startAi(saved) {
+  session = new AiSession(saved ?? { level: prefs.level, ext: { clear: prefs.clear, black: prefs.black } });
+  openSession();
+  session.resume();
+}
+
+// --- Partie en ligne -------------------------------------------------------
+
+function host(saved) {
+  const code = saved?.code ?? newCode();
+  const token = saved?.token ?? newToken();
+  room = new Room({ role: 'host', code, token });
+  if (saved?.guest) room.guest = saved.guest;
+  session = new NetSession(saved ?? { me: 0, code, token, first: Math.random() < 0.5 ? 0 : 1, ext: { clear: prefs.clear, black: prefs.black } }, room);
+  const mine = session;
+  room.onopen = (hello) => {
+    if (session !== mine) return;
+    // L'invité a perdu sa partie (données effacées) : on repart de zéro.
+    if (hello.g !== undefined && hello.g === mine.gameNo && mine.theirCommit && hello.commit !== mine.theirCommit) {
+      mine.gameNo++;
+      mine.reset(mine.first);
+    } else if (hello.g === undefined && mine.theirCommit) {
+      mine.gameNo++;
+      mine.reset(mine.first);
+    }
+    mine.send('welcome', { ext: mine.ext, first: mine.first });
+    if (mine.onchange === lobby.refresh) openSession();
+    mine.changed();
+    mine.resume();
+  };
+  if (saved) openSession();
+  else lobby(code);
+}
+
+function lobby(code) {
+  screen('lobby');
+  const link = joinLink(code);
+  const qr = window.qrcode(0, 'M');
+  qr.addData(link);
+  qr.make();
+  root.innerHTML = `
+    <header class="bar"><button type="button" class="back" aria-label="Accueil">‹</button><h1>Inviter un joueur</h1></header>
+    <section class="lobby">
+      <div class="qr">${qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true })}</div>
+      <p>Scannez ce code avec l’appareil photo de l’autre téléphone.</p>
+      <p class="or">ou entrez ce code dans « Rejoindre »</p>
+      <p class="code">${code}</p>
+      <div class="row"><button type="button" class="ghost" data-act="copy">Copier le lien</button>${navigator.share ? '<button type="button" class="main" data-act="share">Envoyer le lien</button>' : ''}</div>
+      <p class="hint" role="status"></p>
+    </section>`;
+  lobby.refresh = () => {
+    const el = root.querySelector('.hint');
+    if (el) el.textContent = netText[room.status] ?? '';
+  };
+  session.onchange = lobby.refresh;
+  lobby.refresh();
+  root.onclick = async (e) => {
+    if (e.target.closest('.back')) { session.leave(); session = null; clearSave(); home(); return; }
+    const b = e.target.closest('[data-act]');
+    if (b?.dataset.act === 'copy') {
+      try { await navigator.clipboard.writeText(link); b.textContent = 'Lien copié'; } catch { window.prompt('Lien à copier', link); }
+    }
+    if (b?.dataset.act === 'share') navigator.share({ title: 'Écho-Gemmes', text: `Rejoins ma partie (code ${code})`, url: link }).catch(() => {});
+  };
+}
+
+function join(code, saved) {
+  const token = saved?.token ?? newToken();
+  room = new Room({ role: 'guest', code, token });
+  const mineRoom = room;
+  session = null;
+  if (saved) {
+    session = new NetSession(saved, room);
+    openSession();
+  } else {
+    screen('lobby');
+    root.innerHTML = `
+      <header class="bar"><button type="button" class="back" aria-label="Accueil">‹</button><h1>Rejoindre ${code}</h1></header>
+      <section class="lobby"><div class="sonar" aria-hidden="true"><i></i><i></i><i></i></div><p class="hint" role="status">Connexion…</p></section>`;
+    const text = {
+      connecting: 'Connexion…', open: 'Connecté.', offline: netText.offline, full: 'Cette partie est déjà complète.',
+      notfound: 'Aucune partie avec ce code pour l’instant. L’hôte doit garder son écran d’invitation ouvert.',
+      blocked: 'La liaison directe ne passe pas sur ce réseau. Essayez de mettre les deux téléphones sur le même Wi-Fi.',
+    };
+    room.onstatus = (s) => { root.querySelector('.hint').textContent = text[s] ?? ''; };
+    root.onclick = (e) => { if (e.target.closest('.back')) { mineRoom.close(); home(); } };
+  }
+  room.onhello = () => (session ? { g: session.gameNo, commit: session.commit } : {});
+  room.onopen = (m) => {
+    if (room !== mineRoom || !Number.isInteger(m.g) || (m.first !== 0 && m.first !== 1)) return;
+    const ext = { clear: m.ext?.clear === true, black: m.ext?.black === true };
+    if (!session) {
+      session = new NetSession({ me: 1, code, token, gameNo: m.g, first: m.first, ext }, room);
+      openSession();
+      session.changed();
+    } else if (session.gameNo !== m.g) {
+      session.ext = ext;
+      session.restart(m.g, m.first);
+    }
+    session.resume();
+  };
+}
+
+// --- Accueil ---------------------------------------------------------------
+
+const logo = () => `
+  <svg class="logo" viewBox="0 0 200 128" aria-hidden="true">
+    <g class="rings"><circle cx="100" cy="64" r="18"/><circle cx="100" cy="64" r="33"/><circle cx="100" cy="64" r="48"/><circle cx="100" cy="64" r="63"/></g>
+    <g transform="translate(80 52)">${gemSVG('blue', { o: 0, x: 0, y: 0 })}</g>
+    <g transform="translate(90 26)">${gemSVG('whiteS', { o: 0, x: 0, y: 0 })}</g>
+    <g transform="translate(62 72)">${gemSVG('red', { o: 0, x: 0, y: 0 })}</g>
+    <g transform="translate(112 74)">${gemSVG('yellow', { o: 0, x: 0, y: 0 })}</g>
+  </svg>`;
+
+function home() {
+  screen('home');
+  const saved = loadSave();
+  root.innerHTML = `
+    ${logo()}
+    <h1 class="title">Écho-Gemmes</h1>
+    <p class="tag">Sondez la mine adverse, écoutez l’écho, trouvez les gemmes.</p>
+    <div class="menu">
+      ${saved ? `<button type="button" class="main wide" data-act="resume">Reprendre la partie ${saved.mode === 'net' ? 'en ligne' : 'contre l’IA'}</button>` : ''}
+      <fieldset><legend>Gemmes en option</legend>
+        <label class="check"><input type="checkbox" name="clear" ${prefs.clear ? 'checked' : ''}><span>Cristal<small>dévie sans colorer</small></span></label>
+        <label class="check"><input type="checkbox" name="black" ${prefs.black ? 'checked' : ''}><span>Obsidienne<small>absorbe l’onde</small></span></label>
+      </fieldset>
+      <section class="block"><h2>Contre l’IA</h2>
+        <div class="seg" role="radiogroup" aria-label="Niveau">${[['easy', 'Facile'], ['medium', 'Moyen'], ['hard', 'Difficile']]
+    .map(([v, t]) => `<button type="button" role="radio" aria-checked="${prefs.level === v}" class="${prefs.level === v ? 'on' : ''}" data-level="${v}">${t}</button>`).join('')}</div>
+        <button type="button" class="${saved ? 'ghost' : 'main'} wide" data-act="ai">Jouer</button>
+      </section>
+      <section class="block"><h2>À deux téléphones</h2>
+        <button type="button" class="ghost wide" data-act="host">Inviter un joueur</button>
+        <form class="join"><input name="code" maxlength="${CODE_LENGTH + 2}" placeholder="Code reçu" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Code de la partie"><button class="ghost">Rejoindre</button></form>
+        <p class="hint warn" role="alert"></p>
+      </section>
+      <button type="button" class="link" data-act="rules">Lire les règles</button>
+    </div>`;
+  const fresh = async () => !loadSave() || ask('Abandonner la partie en cours ?', 'Elle sera remplacée par la nouvelle.', 'Nouvelle partie');
+  root.onclick = async (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.level) {
+      prefs.level = b.dataset.level;
+      savePrefs();
+      for (const x of root.querySelectorAll('[data-level]')) {
+        x.classList.toggle('on', x === b);
+        x.setAttribute('aria-checked', x === b);
+      }
+    }
+    const { act } = b.dataset;
+    if (act === 'resume') resume(loadSave());
+    if (act === 'ai' && await fresh()) { clearSave(); startAi(); }
+    if (act === 'host' && await fresh()) { clearSave(); host(); }
+    if (act === 'rules') { screen('rules'); rulesScreen(root, { home }); }
+  };
+  root.oninput = (e) => {
+    if (e.target.type === 'checkbox') { prefs[e.target.name] = e.target.checked; savePrefs(); }
+  };
+  root.onsubmit = async (e) => {
+    e.preventDefault();
+    const code = readCode(e.target.code.value);
+    if (!code) { root.querySelector('[role=alert]').textContent = `Le code comporte ${CODE_LENGTH} lettres et chiffres.`; return; }
+    if (await fresh()) { clearSave(); join(code); }
+  };
+}
+
+function resume(saved) {
+  try {
+    if (saved.mode === 'ai') startAi(saved);
+    else if (saved.me === 0) host(saved);
+    else join(saved.code, saved);
+  } catch (e) {
+    console.error(e);
+    clearSave();
+    session = null;
+    home();
+  }
+}
+
+// Lien d'invitation : on rejoint directement, ou on reprend si c'est la même partie.
+async function openLink() {
+  const code = codeFromLink();
+  if (!code) return false;
+  history.replaceState(null, '', location.pathname + location.search);
+  const saved = loadSave();
+  if (saved?.mode === 'net' && saved.code === code) { resume(saved); return true; }
+  if (saved && !await ask('Rejoindre cette partie ?', 'Votre partie en cours sera abandonnée.', 'Rejoindre')) return false;
+  if (session) { session.leave(); session = null; }
+  clearSave();
+  join(code);
+  return true;
+}
+
+window.addEventListener('hashchange', openLink);
+home();
+openLink();
+
+if ('serviceWorker' in navigator && location.hostname !== 'localhost') {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}

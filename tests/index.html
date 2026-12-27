@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tests – Écho-Gemmes</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 24px; max-width: 760px; }
+  .ok::before { content: '✓ '; color: green; } .ko { color: #b00020; } .ko::before { content: '✗ '; }
+  pre { background: #f3f3f3; padding: 8px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<h1>Tests des règles</h1>
+<p id="sum">En cours…</p>
+<div id="out"></div>
+<script type="module" src="tests.js"></script>
+</body>
+</html>

@@ -1,0 +1,72 @@
+import { PIECES } from '../engine/pieces.js';
+import { buildGrid } from '../engine/board.js';
+import { sendWave } from '../engine/wave.js';
+import { WAVE } from '../engine/colors.js';
+import { boardSVG, gemIcon } from './board-view.js';
+
+const GEMS = [
+  ['red', 'rouge'], ['yellow', 'jaune'], ['blue', 'bleue'], ['whiteL', 'blanche'], ['whiteS', 'blanche'],
+  ['clear', 'transparent, en option'], ['black', 'noire, en option'],
+];
+
+/** Petit plateau d'exemple avec le trajet d'une onde. */
+function example(layout, port) {
+  const path = [];
+  const r = sendWave(buildGrid(layout), port, path);
+  const ports = { [port]: { a: r, to: r.exit }, [r.exit]: { a: r, to: port } };
+  return boardSVG({ gems: Object.entries(layout).map(([id, pos]) => ({ id, pos })), ports, path, pathHex: WAVE[r.mask].hex });
+}
+
+const parts = (mask) => [[1, 'rouge'], [2, 'bleu'], [4, 'jaune'], [8, 'blanc']].filter(([b]) => mask & b).map(([, n]) => n).join(' + ');
+
+export function rulesScreen(root, { home }) {
+  const mixes = Object.keys(WAVE).map(Number).filter((m) => (m & (m - 1)) !== 0)
+    .sort((a, b) => parts(a).split('+').length - parts(b).split('+').length);
+  root.innerHTML = `
+  <header class="bar"><button type="button" class="back" aria-label="Accueil">‹</button><h1>Règles</h1></header>
+  <article class="rules">
+    <p>Chaque joueur cache ses gemmes dans une mine de 10 colonnes sur 8 lignes. Le premier à reconstituer exactement la mine de l’autre l’emporte.</p>
+
+    <h2>Cacher ses gemmes</h2>
+    <ul class="gems">${GEMS.map(([id, c]) => `<li>${gemIcon(id)}<span><b>${PIECES[id].name}</b> ${c}</span></li>`).join('')}</ul>
+    <ul>
+      <li>On peut tourner et retourner les gemmes, mais elles suivent toujours la grille et ne dépassent pas.</li>
+      <li>Elles peuvent toucher le bord de la mine.</li>
+      <li>Deux gemmes peuvent se toucher par un coin, jamais le long d’un côté.</li>
+      <li>Chaque gemme doit rester visible, en ligne droite, depuis au moins un bord.</li>
+    </ul>
+
+    <h2>Jouer son tour</h2>
+    <p>Les joueurs alternent. À chaque tour, on fait une seule chose :</p>
+    <ul>
+      <li><b>Envoyer une onde</b> depuis un repère du bord. On apprend par où elle ressort et de quelle couleur.</li>
+      <li><b>Sonder une case.</b> On apprend la couleur de la gemme qui l’occupe, même en partie, ou qu’il n’y a rien.</li>
+      <li><b>Proposer une solution</b> complète.</li>
+    </ul>
+    <p>Vos réponses restent affichées toute la partie.</p>
+
+    <h2>Le trajet de l’onde</h2>
+    <p>L’onde avance tout droit. Une face oblique la fait tourner à angle droit. Une face droite la renvoie d’où elle vient : elle peut donc ressortir par son point de départ.</p>
+    <div class="board-box">${example({ yellow: { o: 0, x: 1, y: 4 }, blue: { o: 0, x: 5, y: 4 }, whiteS: { o: 0, x: 8, y: 1 } }, 1)}</div>
+    <p>Ici l’onde partie de 2 touche le jaune puis le bleu : elle ressort verte, en 7.</p>
+
+    <h2>Les couleurs</h2>
+    <p>L’onde part incolore et se teinte de chaque couleur touchée. Toucher deux fois la même couleur ne change rien.</p>
+    <ul class="mixes">${mixes.map((m) => `<li><i style="background:${WAVE[m].hex}"></i><span><b>${WAVE[m].name}</b> ${parts(m)}</span></li>`).join('')}</ul>
+
+    <h2>Finir la partie</h2>
+    <ul>
+      <li>Une proposition fausse fait perdre aussitôt.</li>
+      <li>Si le joueur qui a joué en second trouve, il gagne aussitôt.</li>
+      <li>Si celui qui a commencé trouve en premier, l’autre a un dernier tour pour proposer. S’il trouve aussi, il y a égalité et on rejoue.</li>
+    </ul>
+
+    <h2>Gemmes en option</h2>
+    <ul>
+      <li><b>Cristal</b> : il dévie l’onde comme les autres gemmes, sans la teinter.</li>
+      <li><b>Obsidienne</b> : elle absorbe l’onde, qui ne ressort pas. Sonder sa case donne la même réponse.</li>
+    </ul>
+    <p class="fine">Écho-Gemmes est un projet personnel aux graphismes et aux textes originaux, inspiré des jeux de société de déduction. Il n’est affilié à aucun éditeur.</p>
+  </article>`;
+  root.onclick = (e) => { if (e.target.closest('.back')) home(); };
+}
