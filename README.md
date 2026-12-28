@@ -22,7 +22,7 @@ Une fois installé, le mode contre l'IA fonctionne hors ligne.
 
 Un joueur touche **Inviter un joueur**. L'autre scanne le QR code avec son appareil photo, ouvre le lien reçu ou tape le code à six caractères.
 
-Les téléphones communiquent directement (WebRTC). Le service public gratuit de [PeerJS](https://peerjs.com) sert à les mettre en relation : s'il est indisponible, le jeu en ligne l'est aussi. Certains réseaux mobiles ou d'entreprise bloquent ces liaisons ; dans ce cas, essayez le même Wi-Fi.
+Les téléphones communiquent directement (WebRTC), mis en relation par le service public gratuit de [PeerJS](https://peerjs.com). Si le réseau bloque cette liaison, le jeu passe au bout de quelques secondes par un relais public gratuit (MQTT : EMQX, puis HiveMQ). Les messages y sont chiffrés avec une clé tirée du code de la partie.
 
 ## Lancer en local
 
@@ -30,7 +30,7 @@ Les téléphones communiquent directement (WebRTC). Le service public gratuit de
 python -m http.server 8123
 ```
 
-Puis ouvrez `http://localhost:8123`. Les tests des règles sont dans `http://localhost:8123/tests/`.
+Puis ouvrez `http://localhost:8123`. Cette adresse ne marche que sur ce PC : pour jouer avec un téléphone, ouvrez la version en ligne sur les deux appareils. Les tests des règles sont dans `http://localhost:8123/tests/`.
 
 ## Organisation
 

@@ -19,6 +19,8 @@ export function readCode(text) {
 }
 
 export const joinLink = (code) => `${location.origin}${location.pathname}#j=${code}`;
+/** Vrai si un autre appareil ne peut pas jouer depuis cette adresse (test sur PC). */
+export const isLocalOnly = () => !window.isSecureContext || /^(localhost|127\.|\[::1\])/.test(location.hostname);
 export const codeFromLink = () => readCode(new URLSearchParams(location.hash.slice(1)).get('j'));
 
 /** Empreinte d'une mine : elle l'engage sans la dévoiler. */

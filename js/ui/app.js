@@ -1,6 +1,6 @@
 import { AiSession, NetSession, loadSave, clearSave } from '../session.js';
 import { Room } from '../net/room.js';
-import { newCode, newToken, readCode, joinLink, codeFromLink, CODE_LENGTH } from '../net/protocol.js';
+import { newCode, newToken, readCode, joinLink, codeFromLink, isLocalOnly, CODE_LENGTH } from '../net/protocol.js';
 import { placementScreen, playScreen, netText } from './play.js';
 import { rulesScreen } from './rules.js';
 import { gemSVG } from './board-view.js';
@@ -94,6 +94,7 @@ function lobby(code) {
   root.innerHTML = `
     <header class="bar"><button type="button" class="back" aria-label="Accueil">‹</button><h1>Inviter un joueur</h1></header>
     <section class="lobby">
+      ${isLocalOnly() ? '<p class="hint warn" role="alert">Le jeu est ouvert en local : un téléphone ne pourra pas ouvrir ce QR code. Ouvrez plutôt la version en ligne (GitHub Pages).</p>' : ''}
       <div class="qr">${qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true })}</div>
       <p>Scannez ce code avec l’appareil photo de l’autre téléphone.</p>
       <p class="or">ou entrez ce code dans « Rejoindre »</p>
@@ -102,7 +103,7 @@ function lobby(code) {
       <p class="hint" role="status"></p>
     </section>`;
   lobby.refresh = () => {
-    const el = root.querySelector('.hint');
+    const el = root.querySelector('.hint[role=status]');
     if (el) el.textContent = netText[room.status] ?? '';
   };
   session.onchange = lobby.refresh;
@@ -133,7 +134,7 @@ function join(code, saved) {
     const text = {
       connecting: 'Connexion…', open: 'Connecté.', offline: netText.offline, full: 'Cette partie est déjà complète.',
       notfound: 'Aucune partie avec ce code pour l’instant. L’hôte doit garder son écran d’invitation ouvert.',
-      blocked: 'La liaison directe ne passe pas sur ce réseau. Essayez de mettre les deux téléphones sur le même Wi-Fi.',
+      blocked: 'La liaison ne passe pas sur ce réseau, nouvelle tentative…',
     };
     room.onstatus = (s) => { root.querySelector('.hint').textContent = text[s] ?? ''; };
     root.onclick = (e) => { if (e.target.closest('.back')) { mineRoom.close(); home(); } };
