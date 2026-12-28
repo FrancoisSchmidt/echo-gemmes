@@ -5,6 +5,7 @@ import { questionText, answerText, answerHex } from '../engine/game.js';
 import { cellName } from '../engine/board.js';
 import { boardSVG } from './board-view.js';
 import { GemEditor, reasonText } from './placement.js';
+import { RayPen, portAt } from './rays.js';
 import { ask } from './dialog.js';
 
 const TOOLS = `
@@ -69,39 +70,48 @@ const OUTCOME = {
   lose: { solved: 'L’adversaire a localisé toutes vos gemmes.', wrong: 'Votre proposition contenait une erreur.', lastWrong: 'L’adversaire avait trouvé, et votre dernière proposition était fausse.' },
 };
 
-/** Écran de jeu, puis de fin de partie. */
+/**
+ * Écran de jeu, puis de fin de partie. Deux grilles de la mine adverse : l'une
+ * pour sonder, l'autre pour noter et proposer. Côte à côte sur grand écran,
+ * l'une ou l'autre sur téléphone.
+ */
 export function playScreen(root, session, { home }) {
   root.innerHTML = `
     <header class="bar"><button type="button" class="back" aria-label="Accueil">‹</button><h1 class="status" role="status"></h1><span class="score"></span></header>
     <div class="net"></div>
     <nav class="tabs"><button type="button" data-view="foe">Mine adverse</button><button type="button" data-view="mine">Ma mine</button></nav>
-    <div class="board-box" data-for="foe"></div>
-    <div class="board-box" data-for="mine"></div>
-    <section class="panel">
+    <div class="play">
+      <h2 class="col-title" data-title="probe"></h2>
+      <h2 class="col-title" data-title="notes"></h2>
+      <div class="board-box" data-for="probe"></div>
+      <div class="board-box" data-for="notes"></div>
+      <div class="board-box" data-for="mine"></div>
       <div class="result"></div>
-      <div class="foe-panel">
-        <div class="seg"></div>
-        <div class="probe"><div class="action"></div></div>
-        <div class="notes">
-          <div class="tools">${TOOLS}<button type="button" data-tool="clear">Effacer</button></div>
-          <div class="tray"></div>
-          <p class="hint"></p>
-          <button type="button" class="main wide" data-act="solve">Proposer cette solution</button>
-        </div>
+      <div class="seg"></div>
+      <div class="action"></div>
+      <div class="notes">
+        <div class="tools">${TOOLS}<button type="button" data-tool="clear">Effacer</button></div>
+        <div class="tray-row"><div class="tray"></div><button type="button" class="chip pen" data-act="ray"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17V6h13"/><path d="M12.5 2.5 16 6l-3.5 3.5"/></svg>Rayon</button></div>
+        <p class="hint"></p>
+        <button type="button" class="main wide" data-act="solve">Proposer cette solution</button>
       </div>
-      <h2 class="log-title"></h2>
-      <ol class="log"></ol>
-    </section>`;
+      <section class="log-box"><h2 class="log-title"></h2><ol class="log"></ol></section>
+    </div>`;
   const $ = (s) => root.querySelector(s);
   let view = 'foe';
-  let mode = 'probe'; // probe | notes
+  let mode = 'probe'; // probe | notes : grille affichée sur téléphone
+  const wide = window.matchMedia('(min-width: 900px)');
   let sel = null;
   let shown = null; // entrée du journal dont on affiche le trajet
   let seen = session.log.length;
   let flash = null;
 
+  let drawing = false; // outil Rayon
+  let pen = null;
+  session.notes.rays ??= []; // partie enregistrée avant l'ajout des rayons
+
   const isOver = () => session.state.phase === 'over';
-  const truth = () => isOver() && session.theirs && mode === 'probe';
+  const truth = () => isOver() && session.theirs;
 
   const knowledge = (by) => {
     const ports = {};
@@ -116,6 +126,11 @@ export function playScreen(root, session, { home }) {
     }
     return { ports, cells };
   };
+  /** Un rayon prend la couleur de la réponse connue à l'un de ses bouts. */
+  const rays = (ports) => (pen?.all() ?? session.notes.rays).map((list) => {
+    const known = ports[portAt(list[0])] ?? ports[portAt(list.at(-1))];
+    return { pts: list, hex: known && !known.a.absorbed ? answerHex({ t: 'wave' }, known.a) : '#ffa262' };
+  });
   const pathOf = (layout) => {
     if (!shown || shown.q.t !== 'wave') return {};
     const path = [];
@@ -123,24 +138,34 @@ export function playScreen(root, session, { home }) {
     return { path, pathHex: answerHex(shown.q, shown.a) };
   };
 
-  const editor = new GemEditor({
-    board: $('[data-for=foe]'), tray: $('.tray'), tools: $('.tools'), ids: session.ids, layout: session.notes.gems,
-    canEdit: () => mode === 'notes' && !isOver(),
+  const probe = new GemEditor({
+    board: $('[data-for=probe]'), tray: document.createElement('div'), tools: document.createElement('div'),
+    ids: session.ids, layout: session.notes.gems, canEdit: () => false,
     decor: () => {
       const k = knowledge(session.me);
       if (truth()) {
         return { ...k, cells: {}, gems: Object.entries(session.theirs).map(([id, pos]) => ({ id, pos })), ...pathOf(session.theirs) };
       }
-      return { ...k, marks: session.notes.marks, sel: mode === 'probe' ? sel : null, flash };
+      // Sur téléphone, les hypothèses restent visibles ; à côté de l'autre grille, elles feraient doublon.
+      return { ...k, ...(wide.matches ? { gems: [] } : { marks: session.notes.marks, rays: rays(k.ports) }), sel, flash };
     },
     onPoint: (t) => {
-      if (mode !== 'probe' || isOver()) return;
+      if (isOver()) return;
       sel = t;
-      editor?.render();
+      probe.render();
       action();
     },
+  });
+
+  const editor = new GemEditor({
+    board: $('[data-for=notes]'), tray: $('.tray'), tools: $('.tools'), ids: session.ids, layout: session.notes.gems,
+    canEdit: () => !isOver(),
+    decor: () => {
+      const k = knowledge(session.me);
+      return { ...k, marks: session.notes.marks, rays: rays(k.ports), flash };
+    },
     onTap: (t) => {
-      if (mode !== 'notes' || isOver() || t?.cell === undefined) return;
+      if (isOver() || t?.cell === undefined) return;
       const { marks } = session.notes;
       const next = { undefined: 'x', x: 'o', o: undefined }[marks[t.cell]];
       if (next) marks[t.cell] = next; else delete marks[t.cell];
@@ -149,13 +174,27 @@ export function playScreen(root, session, { home }) {
     onChange: () => session.changed(),
   });
 
+  pen = new RayPen({
+    board: $('[data-for=notes]'), units: (e) => editor.units(e), rays: session.notes.rays,
+    active: () => drawing && !isOver(),
+    onChange: () => { if (pen.current) editor.render(); else session.changed(); },
+  });
+  // Prendre une gemme quitte l'outil ; « Effacer » vise les rayons tant qu'il est choisi.
+  $('.tray').addEventListener('pointerdown', (e) => { if (e.target.closest('[data-gem]')) drawing = false; }, true);
+  $('.tools').addEventListener('click', (e) => {
+    if (!drawing || !e.target.closest('[data-tool=clear]')) return;
+    e.stopPropagation();
+    session.notes.rays.length = 0;
+    session.changed();
+  }, true);
+
   function action() {
     const box = $('.action');
     const { turn, phase } = session.state;
     const mineTurn = turn === session.me && !session.pending;
     if (phase === 'last' && turn === session.me) {
       box.innerHTML = `<p>L’adversaire a trouvé votre mine. C’est votre dernier tour : une proposition exacte arrache l’égalité.</p>
-        <div class="row"><button type="button" class="ghost" data-act="pass">Renoncer</button><button type="button" class="main" data-act="notes">Préparer ma solution</button></div>`;
+        <div class="row"><button type="button" class="ghost" data-act="pass">Renoncer</button>${wide.matches ? '' : '<button type="button" class="main" data-act="notes">Préparer ma solution</button>'}</div>`;
       return;
     }
     const q = !sel ? null : sel.port !== undefined ? { t: 'wave', p: sel.port } : { t: 'cell', c: sel.cell };
@@ -175,7 +214,7 @@ export function playScreen(root, session, { home }) {
   function log() {
     const by = view === 'foe' ? session.me : session.foe;
     const list = session.log.map((e, i) => ({ e, i })).filter(({ e }) => e.by === by).reverse();
-    const canTrace = view === 'mine' || truth();
+    const canTrace = view === 'mine' || (truth() && (wide.matches || mode === 'probe'));
     $('.log-title').textContent = view === 'foe' ? 'Mes réponses' : 'Ce que l’adversaire sait';
     $('.log').innerHTML = list.map(({ e, i }) => {
       const hex = answerHex(e.q, e.a);
@@ -225,13 +264,25 @@ export function playScreen(root, session, { home }) {
     $('.score').setAttribute('aria-label', `Score : vous ${session.score[session.me]}, adversaire ${session.score[session.foe]}`);
     $('.net').innerHTML = netBanner(session);
     for (const b of root.querySelectorAll('[data-view]')) b.classList.toggle('on', b.dataset.view === view);
-    $('[data-for=foe]').hidden = view !== 'foe';
-    $('[data-for=mine]').hidden = view !== 'mine';
-    $('.foe-panel').hidden = view !== 'foe';
-    $('.seg').innerHTML = [['probe', over ? 'Solution' : 'Sonder'], ['notes', over ? 'Mes notes' : 'Noter et proposer']]
+    const foe = view === 'foe';
+    const showProbe = foe && (wide.matches || mode === 'probe');
+    const showNotes = foe && (wide.matches || mode === 'notes');
+    const titles = [['probe', over ? 'Solution' : 'Sonder'], ['notes', over ? 'Mes notes' : 'Noter et proposer']];
+    $('.play').classList.toggle('mine-view', !foe);
+    $('[data-for=probe]').hidden = !showProbe;
+    $('[data-for=notes]').hidden = !showNotes;
+    $('[data-for=mine]').hidden = foe;
+    $('.action').hidden = !showProbe || over;
+    $('.notes').hidden = !showNotes || over;
+    for (const [m, t] of titles) {
+      const el = $(`[data-title=${m}]`);
+      el.textContent = t;
+      el.hidden = !foe || !wide.matches;
+    }
+    $('.seg').hidden = !foe || wide.matches;
+    $('.seg').innerHTML = titles
       .map(([m, t]) => `<button type="button" data-mode="${m}" class="${mode === m ? 'on' : ''}">${t}</button>`).join('');
-    $('.probe').hidden = mode !== 'probe' || over;
-    $('.notes').hidden = mode !== 'notes' || over;
+    probe.render();
     editor.render();
     if (view === 'mine') {
       $('[data-for=mine]').innerHTML = boardSVG({
@@ -241,10 +292,12 @@ export function playScreen(root, session, { home }) {
     const { check } = editor;
     const why = reasonText(check);
     const mineTurn = turn === session.me && !session.pending;
-    $('.hint').textContent = why || (check.ok
+    $('.pen').classList.toggle('on', drawing);
+    $('.pen').setAttribute('aria-pressed', drawing);
+    $('.hint').textContent = drawing ? 'Partez d’un repère et suivez le trajet. Touchez un rayon pour l’effacer.' : why || (check.ok
       ? (mineTurn ? 'Solution complète. Une seule erreur fait perdre la partie.' : 'Solution complète. Attendez votre tour pour la proposer.')
       : 'Posez vos hypothèses. Touchez une case vide pour la marquer d’une croix ou d’un rond.');
-    $('.hint').classList.toggle('warn', Boolean(why));
+    $('.hint').classList.toggle('warn', Boolean(why) && !drawing);
     $('[data-act=solve]').disabled = !check.ok || !mineTurn;
     action();
     log();
@@ -268,6 +321,7 @@ export function playScreen(root, session, { home }) {
       flash = null;
       session.ask(sel.port !== undefined ? { t: 'wave', p: sel.port } : { t: 'cell', c: sel.cell });
     }
+    if (act === 'ray') { drawing = !drawing; editor.selected = null; update(); }
     if (act === 'notes') { mode = 'notes'; update(); }
     if (act === 'pass' && await ask('Renoncer au dernier tour ?', 'L’adversaire gagnera la partie.', 'Renoncer')) session.ask({ t: 'pass' });
     if (act === 'solve' && await ask('Proposer cette solution ?', 'Si une seule gemme est mal placée, vous perdez la partie.', 'Proposer')) {
@@ -276,6 +330,11 @@ export function playScreen(root, session, { home }) {
     if (act === 'again') session.rematch();
     if (act === 'home') home();
   };
+  const shownHere = $('.play');
+  const resized = () => {
+    if (shownHere.isConnected) update(); else wide.removeEventListener('change', resized);
+  };
+  wide.addEventListener('change', resized);
   update();
   return update;
 }

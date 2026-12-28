@@ -75,10 +75,11 @@ export function targetAt(ux, uy) {
  *  ports : { repère: { a, to } }   réponse connue et repère associé
  *  cells : { case: couleur|null }  contenu connu
  *  marks : { case: 'x' | '?' }     marques personnelles
+ *  rays  : [{ pts, hex }]         rayons tracés à la main
  *  sel   : { port } ou { cell }    sélection en cours
  *  path  : points d'un trajet, pathHex sa couleur
  */
-export function boardSVG({ gems = [], ports = {}, cells = {}, marks = {}, sel = null, path = null, pathHex = '#fff', flash = null } = {}) {
+export function boardSVG({ gems = [], ports = {}, cells = {}, marks = {}, rays = [], sel = null, path = null, pathHex = '#fff', flash = null } = {}) {
   let s = '<svg class="board" viewBox="0 0 120 100" role="img" aria-label="Grille de 10 colonnes sur 8 lignes">';
   s += '<g transform="translate(10 10)"><rect class="rock" x="0" y="0" width="100" height="80" rx="1.5"/>';
   if (sel?.port !== undefined) {
@@ -125,6 +126,10 @@ export function boardSVG({ gems = [], ports = {}, cells = {}, marks = {}, sel = 
     s += m === 'x'
       ? `<path class="mark" d="M${x - 2} ${y - 2}l4 4m0-4l-4 4"/>`
       : `<circle class="mark" cx="${x}" cy="${y}" r="2.4"/>`;
+  }
+  for (const { pts: list, hex } of rays) {
+    const line = pts(list.map(([x, y]) => [Math.max(0, Math.min(COLS, x + 0.5)) * U, Math.max(0, Math.min(ROWS, y + 0.5)) * U]));
+    s += `<polyline class="ray-bg" points="${line}" style="stroke:${inkOn(hex)}"/><polyline class="ray" points="${line}" style="stroke:${hex}"/>`;
   }
   if (sel?.cell !== undefined) {
     s += `<rect class="cellsel" x="${(sel.cell % COLS) * U}" y="${Math.floor(sel.cell / COLS) * U}" width="10" height="10" rx="1"/>`;

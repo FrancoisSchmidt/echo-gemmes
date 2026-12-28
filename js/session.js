@@ -35,7 +35,7 @@ class Session {
 
   reset(first) {
     Object.assign(this, {
-      first, stage: 'placing', mine: {}, theirs: null, notes: { gems: {}, marks: {} }, log: [], pending: null,
+      first, stage: 'placing', mine: {}, theirs: null, notes: { gems: {}, marks: {}, rays: [] }, log: [], pending: null,
       salt: null, commit: null, theirCommit: null, wantRematch: false, theyWantRematch: false, verdict: null,
     });
   }
