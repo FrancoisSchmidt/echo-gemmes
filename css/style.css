@@ -14,6 +14,7 @@
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
 html { background: var(--cave); }
+html, body { overflow-x: clip; } /* jamais de défilement horizontal */
 body {
   margin: 0; min-height: 100dvh; color: var(--text);
   font: 16px/1.45 ui-rounded, "SF Pro Rounded", "Segoe UI Variable", "Segoe UI", Roboto, system-ui, sans-serif;
@@ -123,17 +124,17 @@ button:disabled { opacity: .45; cursor: default; }
 @keyframes echo { 0%, 100% { opacity: .1; } 25% { opacity: .75; } }
 .title { text-align: center; font-size: 2.3rem; line-height: 1.1; letter-spacing: -.02em; font-weight: 800; }
 .tag { text-align: center; color: var(--soft); margin: 6px auto 18px; max-width: 32ch; text-wrap: balance; }
-.menu { display: grid; gap: 18px; }
-.block { display: grid; gap: 10px; }
+.menu { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+.block { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .block h2, legend { font-size: 1rem; font-weight: 700; padding: 0; }
 .block .hint:empty { display: none; }
-fieldset { border: 0; margin: 0; padding: 0; display: flex; gap: 10px; flex-wrap: wrap; }
+fieldset { min-width: 0; border: 0; margin: 0; padding: 0; display: flex; gap: 10px; flex-wrap: wrap; }
 legend { margin-bottom: 8px; }
-.check { flex: 1; min-width: 150px; display: flex; gap: 10px; align-items: center; background: var(--rock); border-radius: var(--r); padding: 9px 12px; cursor: pointer; }
+.check { flex: 1 1 130px; min-width: 0; display: flex; gap: 10px; align-items: center; background: var(--rock); border-radius: var(--r); padding: 9px 12px; cursor: pointer; }
 .check input { width: 22px; height: 22px; accent-color: var(--lamp); flex: none; }
 .check small { display: block; color: var(--soft); font-size: .84rem; }
 .join { display: flex; gap: 10px; }
-.join input { flex: 1; min-width: 0; min-height: 46px; background: #0b1817; border: 1px solid var(--line); border-radius: var(--r); padding: 0 14px; text-transform: uppercase; letter-spacing: .12em; font-weight: 700; }
+.join input { flex: 1; width: 0; min-width: 0; min-height: 46px; background: #0b1817; border: 1px solid var(--line); border-radius: var(--r); padding: 0 14px; text-transform: uppercase; letter-spacing: .12em; font-weight: 700; }
 .join input::placeholder { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--soft); }
 
 /* Salon */
