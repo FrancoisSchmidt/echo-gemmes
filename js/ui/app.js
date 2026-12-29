@@ -1,14 +1,17 @@
 import { AiSession, NetSession, loadSave, clearSave } from '../session.js';
+import { GroupHost, GroupGuest } from '../group.js';
 import { Room } from '../net/room.js';
-import { newCode, newToken, readCode, joinLink, codeFromLink, isLocalOnly, CODE_LENGTH } from '../net/protocol.js';
-import { placementScreen, playScreen, netText } from './play.js';
+import { GroupRoom } from '../net/group-room.js';
+import { newCode, newToken, readCode, codeFromLink, CODE_LENGTH } from '../net/protocol.js';
+import { placementScreen, playScreen, netText, netBanner } from './play.js';
+import { groupLobby, inviteHTML, inviteClick } from './group.js';
 import { rulesScreen } from './rules.js';
 import { gemSVG } from './board-view.js';
 import { ask } from './dialog.js';
 
 const root = document.getElementById('app');
 const PREFS = 'echo-gemmes.options';
-const prefs = { level: 'medium', clear: false, black: false, ...JSON.parse(localStorage.getItem(PREFS) ?? '{}') };
+const prefs = { level: 'medium', clear: false, black: false, name: '', ...JSON.parse(localStorage.getItem(PREFS) ?? '{}') };
 const savePrefs = () => localStorage.setItem(PREFS, JSON.stringify(prefs));
 
 let session = null;
@@ -19,6 +22,7 @@ function screen(name) {
   root.onclick = null;
   root.oninput = null;
   root.onsubmit = null;
+  root.onchange = null;
   window.scrollTo(0, 0);
 }
 
@@ -27,12 +31,13 @@ function openSession() {
   let shown = null;
   let refresh = null;
   session.onchange = () => {
-    const stage = session.stage === 'playing' ? 'playing' : 'placing';
+    const stage = { playing: 'playing', lobby: 'lobby' }[session.stage] ?? 'placing';
     const key = stage + session.gameNo;
     if (key !== shown) {
       shown = key;
       screen(stage);
-      refresh = (stage === 'playing' ? playScreen : placementScreen)(root, session, { home: quit });
+      const show = { playing: playScreen, lobby: groupLobby, placing: placementScreen }[stage];
+      refresh = show(root, session, { home: quit, banner: netBanner, onName: (name) => { prefs.name = name; savePrefs(); } });
     } else refresh();
   };
   session.onchange();
@@ -40,7 +45,12 @@ function openSession() {
 
 async function quit() {
   const over = session.stage === 'playing' && session.state.phase === 'over';
-  if (session.mode === 'net') {
+  if (session.mode === 'group') {
+    const alone = session.isHost ? session.players.length < 2 : session.stage === 'lobby' || session.out;
+    if (!over && !alone && session.room.status !== 'left' && !await ask('Quitter la partie ?', session.isHost
+      ? 'Votre téléphone garde la mine : la partie s’arrêtera pour tout le monde.' : 'Les autres joueurs continueront sans vous.', 'Quitter', 'Rester')) return;
+    clearSave();
+  } else if (session.mode === 'net') {
     if (!over && session.room.status !== 'left'
       && !await ask('Quitter la partie ?', 'La partie en ligne sera abandonnée pour les deux joueurs.', 'Quitter', 'Rester')) return;
     clearSave();
@@ -85,21 +95,21 @@ function host(saved) {
   else lobby(code);
 }
 
+function hostGroup(saved) {
+  const code = saved?.code ?? newCode();
+  const token = saved?.token ?? newToken();
+  room = new GroupRoom({ code, token });
+  session = new GroupHost(saved ?? { code, token, ext: { clear: prefs.clear, black: prefs.black }, players: [{ name: prefs.name, token, score: 0 }] }, room);
+  openSession();
+  session.resume();
+}
+
 function lobby(code) {
   screen('lobby');
-  const link = joinLink(code);
-  const qr = window.qrcode(0, 'M');
-  qr.addData(link);
-  qr.make();
   root.innerHTML = `
     <header class="bar"><button type="button" class="back" aria-label="Accueil">‹</button><h1>Inviter un joueur</h1></header>
     <section class="lobby">
-      ${isLocalOnly() ? '<p class="hint warn" role="alert">Le jeu est ouvert en local : un téléphone ne pourra pas ouvrir ce QR code. Ouvrez plutôt la version en ligne (GitHub Pages).</p>' : ''}
-      <div class="qr">${qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true })}</div>
-      <p>Scannez ce code avec l’appareil photo de l’autre téléphone.</p>
-      <p class="or">ou entrez ce code dans « Rejoindre »</p>
-      <p class="code">${code}</p>
-      <div class="row"><button type="button" class="ghost" data-act="copy">Copier le lien</button>${navigator.share ? '<button type="button" class="main" data-act="share">Envoyer le lien</button>' : ''}</div>
+      ${inviteHTML(code)}
       <p class="hint" role="status"></p>
     </section>`;
   lobby.refresh = () => {
@@ -108,13 +118,9 @@ function lobby(code) {
   };
   session.onchange = lobby.refresh;
   lobby.refresh();
-  root.onclick = async (e) => {
+  root.onclick = (e) => {
     if (e.target.closest('.back')) { session.leave(); session = null; clearSave(); home(); return; }
-    const b = e.target.closest('[data-act]');
-    if (b?.dataset.act === 'copy') {
-      try { await navigator.clipboard.writeText(link); b.textContent = 'Lien copié'; } catch { window.prompt('Lien à copier', link); }
-    }
-    if (b?.dataset.act === 'share') navigator.share({ title: 'Écho-Gemmes', text: `Rejoins ma partie (code ${code})`, url: link }).catch(() => {});
+    inviteClick(e.target.closest('[data-act]'), code);
   };
 }
 
@@ -124,7 +130,7 @@ function join(code, saved) {
   const mineRoom = room;
   session = null;
   if (saved) {
-    session = new NetSession(saved, room);
+    session = saved.mode === 'group' ? new GroupGuest(saved, room) : new NetSession(saved, room);
     openSession();
   } else {
     screen('lobby');
@@ -132,16 +138,25 @@ function join(code, saved) {
       <header class="bar"><button type="button" class="back" aria-label="Accueil">‹</button><h1>Rejoindre ${code}</h1></header>
       <section class="lobby"><div class="sonar" aria-hidden="true"><i></i><i></i><i></i></div><p class="hint" role="status">Connexion…</p></section>`;
     const text = {
-      connecting: 'Connexion…', open: 'Connecté.', offline: netText.offline, full: 'Cette partie est déjà complète.',
+      connecting: 'Connexion…', open: 'Connecté.', offline: netText.offline, full: 'Cette partie est complète ou déjà commencée.',
       notfound: 'Aucune partie avec ce code pour l’instant. L’hôte doit garder son écran d’invitation ouvert.',
       blocked: 'La liaison ne passe pas sur ce réseau, nouvelle tentative…',
     };
     room.onstatus = (s) => { root.querySelector('.hint').textContent = text[s] ?? ''; };
     root.onclick = (e) => { if (e.target.closest('.back')) { mineRoom.close(); home(); } };
   }
-  room.onhello = () => (session ? { g: session.gameNo, commit: session.commit } : {});
+  room.onhello = () => ({ name: prefs.name, ...(session?.mode === 'net' ? { g: session.gameNo, commit: session.commit } : {}) });
   room.onopen = (m) => {
-    if (room !== mineRoom || !Number.isInteger(m.g) || (m.first !== 0 && m.first !== 1)) return;
+    if (room !== mineRoom) return;
+    if (m.mode === 'group') {
+      if (session && session.mode !== 'group') return;
+      const guest = session ?? new GroupGuest({ code, token }, room);
+      if (!guest.apply(m)) return;
+      if (!session) { session = guest; openSession(); }
+      guest.resume();
+      return;
+    }
+    if (session?.mode === 'group' || !Number.isInteger(m.g) || (m.first !== 0 && m.first !== 1)) return;
     const ext = { clear: m.ext?.clear === true, black: m.ext?.black === true };
     if (!session) {
       session = new NetSession({ me: 1, code, token, gameNo: m.g, first: m.first, ext }, room);
@@ -174,7 +189,7 @@ function home() {
     <h1 class="title">Écho-Gemmes</h1>
     <p class="tag">Sondez la mine adverse, écoutez l’écho, trouvez les gemmes.</p>
     <div class="menu">
-      ${saved ? `<button type="button" class="main wide" data-act="resume">Reprendre la partie ${saved.mode === 'net' ? 'en ligne' : 'contre l’IA'}</button>` : ''}
+      ${saved ? `<button type="button" class="main wide" data-act="resume">Reprendre la partie ${saved.mode === 'ai' ? 'contre l’IA' : 'en ligne'}</button>` : ''}
       <fieldset><legend>Gemmes en option</legend>
         <label class="check"><input type="checkbox" name="clear" ${prefs.clear ? 'checked' : ''}><span>Cristal<small>dévie sans colorer</small></span></label>
         <label class="check"><input type="checkbox" name="black" ${prefs.black ? 'checked' : ''}><span>Obsidienne<small>absorbe l’onde</small></span></label>
@@ -186,6 +201,12 @@ function home() {
       </section>
       <section class="block"><h2>À deux téléphones</h2>
         <button type="button" class="ghost wide" data-act="host">Inviter un joueur</button>
+      </section>
+      <section class="block"><h2>De 3 à 5 téléphones</h2>
+        <p class="hint">Le jeu cache les gemmes au hasard. Le premier joueur qui les trouve gagne.</p>
+        <button type="button" class="ghost wide" data-act="group">Ouvrir un salon</button>
+      </section>
+      <section class="block"><h2>Rejoindre une partie</h2>
         <form class="join"><input name="code" maxlength="${CODE_LENGTH + 2}" placeholder="Code reçu" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Code de la partie"><button class="ghost">Rejoindre</button></form>
         <p class="hint warn" role="alert"></p>
       </section>
@@ -207,6 +228,7 @@ function home() {
     if (act === 'resume') resume(loadSave());
     if (act === 'ai' && await fresh()) { clearSave(); startAi(); }
     if (act === 'host' && await fresh()) { clearSave(); host(); }
+    if (act === 'group' && await fresh()) { clearSave(); hostGroup(); }
     if (act === 'rules') { screen('rules'); rulesScreen(root, { home }); }
   };
   root.oninput = (e) => {
@@ -223,7 +245,8 @@ function home() {
 function resume(saved) {
   try {
     if (saved.mode === 'ai') startAi(saved);
-    else if (saved.me === 0) host(saved);
+    else if (saved.mode === 'group' && saved.isHost) hostGroup(saved);
+    else if (saved.mode === 'net' && saved.me === 0) host(saved);
     else join(saved.code, saved);
   } catch (e) {
     console.error(e);
@@ -239,7 +262,7 @@ async function openLink() {
   if (!code) return false;
   history.replaceState(null, '', location.pathname + location.search);
   const saved = loadSave();
-  if (saved?.mode === 'net' && saved.code === code) { resume(saved); return true; }
+  if (saved && saved.mode !== 'ai' && saved.code === code) { resume(saved); return true; }
   if (saved && !await ask('Rejoindre cette partie ?', 'Votre partie en cours sera abandonnée.', 'Rejoindre')) return false;
   if (session) { session.leave(); session = null; }
   clearSave();

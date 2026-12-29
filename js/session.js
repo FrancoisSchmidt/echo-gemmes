@@ -17,13 +17,15 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const coin = () => (Math.random() < 0.5 ? 0 : 1);
 
 /** Partie en cours, vue par le joueur local (`me` vaut 0 ou 1). */
-class Session {
+export class Session {
   constructor(data) {
     Object.assign(this, { score: [0, 0], gameNo: 1 }, data);
     this.onchange = () => {};
     this.dead = false;
     if (!this.stage) this.reset(data.first);
   }
+
+  get fields() { return FIELDS; }
 
   get ids() { return pieceSet(this.ext); }
 
@@ -42,7 +44,7 @@ class Session {
 
   changed() {
     if (this.dead) return;
-    localStorage.setItem(SAVE, JSON.stringify(Object.fromEntries(FIELDS.map((f) => [f, this[f]]))));
+    localStorage.setItem(SAVE, JSON.stringify(Object.fromEntries(this.fields.map((f) => [f, this[f]]))));
     this.onchange();
   }
 

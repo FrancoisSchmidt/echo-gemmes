@@ -1,13 +1,13 @@
 // Mode hors ligne : réseau d'abord (pour toujours avoir la dernière version),
 // copie locale si le réseau manque ou tarde.
-const CACHE = 'echo-gemmes-6';
+const CACHE = 'echo-gemmes-7';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css',
-  'js/session.js',
+  'js/session.js', 'js/group.js',
   'js/engine/pieces.js', 'js/engine/board.js', 'js/engine/wave.js', 'js/engine/colors.js', 'js/engine/game.js',
   'js/ai/solver.js', 'js/ai/worker.js',
-  'js/net/protocol.js', 'js/net/room.js', 'js/net/relay.js',
-  'js/ui/app.js', 'js/ui/board-view.js', 'js/ui/placement.js', 'js/ui/play.js', 'js/ui/rays.js', 'js/ui/faces.js', 'js/ui/rules.js', 'js/ui/dialog.js',
+  'js/net/protocol.js', 'js/net/room.js', 'js/net/relay.js', 'js/net/group-room.js',
+  'js/ui/app.js', 'js/ui/board-view.js', 'js/ui/placement.js', 'js/ui/play.js', 'js/ui/rays.js', 'js/ui/faces.js', 'js/ui/group.js', 'js/ui/rules.js', 'js/ui/dialog.js',
   'vendor/peerjs.min.js', 'vendor/qrcode.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png',
 ];

@@ -63,6 +63,37 @@ export function gameState(log, first) {
   return { turn, phase, winner: null, reason: null };
 }
 
+/** Propositions fausses permises avant élimination, à 3 joueurs et plus. */
+export const TRIES = 2;
+
+/**
+ * État d'une partie de 3 à 5 joueurs qui cherchent la même mine :
+ * { turn, phase, winner, misses, out }. Le journal y connaît deux entrées de plus :
+ * « skip » (tour passé d'un joueur déconnecté) et « quit » (départ, à tout moment).
+ *   winner : rang du gagnant, ou 'none' si tous sont éliminés
+ */
+export function groupState(log, first, count) {
+  const misses = Array(count).fill(0);
+  const out = Array(count).fill(false);
+  let turn = first;
+  let winner = null;
+  for (const { by, q, a } of log) {
+    if (winner !== null || out[by] || (q.t !== 'quit' && by !== turn)) throw new Error('journal incohérent');
+    if (q.t === 'quit') out[by] = true;
+    if (q.t === 'solve') {
+      if (a.ok) { winner = by; continue; }
+      out[by] = ++misses[by] >= TRIES;
+    }
+    if (by !== turn) continue;
+    let next = null;
+    for (let i = 1; i <= count && next === null; i++) if (!out[(by + i) % count]) next = (by + i) % count;
+    turn = next;
+    if (next === null) winner = 'none';
+  }
+  const over = winner !== null;
+  return { turn: over ? null : turn, phase: over ? 'over' : 'play', winner, reason: null, misses, out };
+}
+
 /** L'action est-elle permise maintenant ? */
 export function canPlay(state, by, q) {
   if (state.phase === 'over' || state.turn !== by) return false;
@@ -72,7 +103,7 @@ export function canPlay(state, by, q) {
 export const questionText = (q) => {
   if (q.t === 'wave') return `Onde ${portName(q.p)}`;
   if (q.t === 'cell') return `Case ${cellName(q.c)}`;
-  return q.t === 'solve' ? 'Proposition' : 'Renonce';
+  return { solve: 'Proposition', skip: 'Tour passé', quit: 'Départ' }[q.t] ?? 'Renonce';
 };
 
 export const answerText = (q, a) => {

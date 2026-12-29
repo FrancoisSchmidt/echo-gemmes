@@ -1,0 +1,199 @@
+import { randomLayout, isLayout } from './engine/board.js';
+import { answer, groupState, validQuestion, validAnswer, TRIES } from './engine/game.js';
+import { Session } from './session.js';
+
+// Partie de 3 à 5 joueurs : une seule mine, tirée au hasard, que tous cherchent.
+// Le téléphone de l'hôte la garde et arbitre. À chaque changement, il envoie
+// l'état complet de la partie : une coupure se rattrape donc d'elle-même.
+
+export const MIN_PLAYERS = 3;
+export const MAX_PLAYERS = 5;
+export const NAME_LENGTH = 14;
+
+export const cleanName = (name) => String(name ?? '').replace(/[\p{C}\s]+/gu, ' ').trim().slice(0, NAME_LENGTH).trim();
+
+class GroupSession extends Session {
+  constructor(data) {
+    super({ mode: 'group', me: 0, players: [], ...data });
+  }
+
+  get fields() {
+    return ['mode', 'isHost', 'ext', 'gameNo', 'first', 'me', 'stage', 'theirs', 'notes', 'log', 'pending', 'players', 'code', 'token'];
+  }
+
+  get state() { return groupState(this.log, this.first, this.players.length); }
+
+  get triesLeft() { return TRIES - this.state.misses[this.me]; }
+
+  get out() { return this.state.out[this.me]; }
+
+  reset(first = 0) {
+    Object.assign(this, { first, stage: 'lobby', theirs: null, notes: { gems: {}, marks: {}, rays: [], faces: {} }, log: [], pending: null });
+  }
+}
+
+export class GroupHost extends GroupSession {
+  constructor(data, room) {
+    super({ isHost: true, ...data });
+    this.room = room;
+    for (const p of this.players) p.on = p.token === this.token;
+    room.admit = (token) => this.index(token) >= 0 || (this.stage === 'lobby' && this.players.length < MAX_PLAYERS);
+    room.onopen = (token, hello) => this.arrive(token, hello);
+    room.onlink = (token, on) => { const p = this.players[this.index(token)]; if (p) { p.on = on; this.publish(); } };
+    room.onmessage = (token, m) => this.receive(token, m);
+    room.onleave = (token) => this.depart(token);
+    room.onstatus = () => this.onchange();
+  }
+
+  index(token) { return this.players.findIndex((p) => p.token === token); }
+
+  resume() { this.publish(); }
+
+  /** Ce qu'un invité a le droit de savoir : la mine seulement une fois la partie finie. */
+  view(i) {
+    const over = this.stage === 'playing' && this.state.phase === 'over';
+    return {
+      mode: 'group', g: this.gameNo, me: i, stage: this.stage, first: this.first, ext: this.ext, log: this.log,
+      players: this.players.map(({ name, on, score }) => ({ name, on, score })), theirs: over ? this.theirs : null,
+    };
+  }
+
+  publish() {
+    this.changed();
+    this.players.forEach((p, i) => { if (i !== this.me && p.on) this.room.sendTo(p.token, { t: 'state', ...this.view(i) }); });
+  }
+
+  arrive(token, hello) {
+    let i = this.index(token);
+    if (i < 0) i = this.players.push({ token, score: 0 }) - 1;
+    const p = this.players[i];
+    p.on = true;
+    p.name = cleanName(hello.name) || p.name || '';
+    this.room.sendTo(token, { t: 'welcome', ...this.view(i) });
+    this.publish();
+  }
+
+  depart(token) {
+    const i = this.index(token);
+    if (i < 0) return;
+    if (this.stage === 'lobby') this.players.splice(i, 1);
+    else {
+      this.players[i].on = false;
+      const { phase, out } = this.state;
+      if (phase !== 'over' && !out[i]) this.log.push({ by: i, q: { t: 'quit' }, a: {} });
+    }
+    this.publish();
+  }
+
+  receive(token, m) {
+    const i = this.index(token);
+    if (i < 0) return;
+    if (m.t === 'name') this.rename(cleanName(m.name), i);
+    if (m.t === 'ask' && m.g === this.gameNo && m.n === this.log.length && validQuestion(m.q, this.ids)) this.play(i, m.q);
+  }
+
+  rename(name, i = this.me) {
+    this.players[i].name = name;
+    this.publish();
+  }
+
+  get canStart() { return this.stage === 'lobby' && this.players.filter((p) => p.on).length >= MIN_PLAYERS; }
+
+  start() {
+    if (!this.canStart) return;
+    this.players = this.players.filter((p) => p.on);
+    this.gameNo++;
+    this.reset(Math.floor(Math.random() * this.players.length));
+    this.theirs = randomLayout(this.ids);
+    this.stage = 'playing';
+    this.publish();
+  }
+
+  ask(q) { if (this.canAsk(q)) this.play(this.me, q); }
+
+  play(i, q) {
+    if (this.stage !== 'playing' || this.state.turn !== i || q.t === 'pass') return;
+    const a = answer(this.theirs, q);
+    // La proposition elle-même reste secrète : les autres savent seulement si elle est juste.
+    this.log.push({ by: i, q: q.t === 'solve' ? { t: 'solve' } : q, a });
+    if (q.t === 'solve' && a.ok) this.players[i].score++;
+    this.publish();
+  }
+
+  /** Un joueur déconnecté ne doit pas bloquer les autres. */
+  skip() {
+    const { turn } = this.state;
+    if (this.stage !== 'playing' || turn === null || this.players[turn].on) return;
+    this.log.push({ by: turn, q: { t: 'skip' }, a: {} });
+    this.publish();
+  }
+
+  /** Retour au salon, où l'on peut aussi accueillir de nouveaux joueurs. */
+  rematch() {
+    this.players = this.players.filter((p) => p.on);
+    this.reset();
+    this.publish();
+  }
+
+  leave() {
+    this.room.broadcast({ t: 'bye' });
+    super.leave();
+    this.room.close();
+  }
+}
+
+const EVENTS = ['skip', 'quit'];
+
+export class GroupGuest extends GroupSession {
+  constructor(data, room) {
+    super({ isHost: false, ...data });
+    this.room = room;
+    room.onmessage = (m) => { if (m.t === 'state') this.apply(m); };
+    room.onstatus = () => this.onchange();
+  }
+
+  /** Remplace la partie par l'état reçu de l'hôte ; faux s'il est malformé. */
+  apply(m) {
+    const ext = { clear: m.ext?.clear === true, black: m.ext?.black === true };
+    const { players, log } = m;
+    if (!Number.isInteger(m.g) || !Array.isArray(players) || !Array.isArray(log) || !['lobby', 'playing'].includes(m.stage)
+      || players.length < 1 || players.length > MAX_PLAYERS) return false;
+    const seat = (i) => Number.isInteger(i) && i >= 0 && i < players.length;
+    if (!seat(m.me) || !seat(m.first)) return false;
+    const fine = log.every((e) => e && seat(e.by) && e.q && (EVENTS.includes(e.q.t) || e.q.t === 'solve'
+      || (e.q.t !== 'pass' && validQuestion(e.q, []))) && validAnswer(e.q, e.a));
+    if (!fine) return false;
+    try { groupState(log, m.first, players.length); } catch { return false; }
+
+    if (m.g !== this.gameNo || m.stage !== this.stage) this.reset();
+    if (log.length !== this.log.length) this.pending = null;
+    // Garde les entrées déjà connues : l'écran s'y réfère.
+    const old = this.log;
+    this.log = log.map((e, i) => (JSON.stringify(old[i]) === JSON.stringify(e) ? old[i] : e));
+    this.players = players.map((p) => ({ name: cleanName(p?.name), on: p?.on === true, score: Number.isInteger(p?.score) ? p.score : 0 }));
+    Object.assign(this, { ext, gameNo: m.g, me: m.me, first: m.first, stage: m.stage });
+    this.theirs = isLayout(m.theirs, this.ids) ? m.theirs : null;
+    this.changed();
+    return true;
+  }
+
+  /** Après une reconnexion : la question en attente a pu se perdre. */
+  resume() { if (this.pending) this.sendAsk(); }
+
+  sendAsk() { this.room.send({ t: 'ask', g: this.gameNo, n: this.log.length, q: this.pending }); }
+
+  ask(q) {
+    if (!this.canAsk(q)) return;
+    this.pending = q;
+    this.changed();
+    this.sendAsk();
+  }
+
+  rename(name) { this.room.send({ t: 'name', name }); }
+
+  leave() {
+    this.room.send({ t: 'bye' });
+    super.leave();
+    this.room.close();
+  }
+}

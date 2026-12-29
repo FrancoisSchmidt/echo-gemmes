@@ -61,6 +61,15 @@ export function rulesScreen(root, { home }) {
       <li>Si celui qui a commencé trouve en premier, l’autre a un dernier tour pour proposer. S’il trouve aussi, il y a égalité et on rejoue.</li>
     </ul>
 
+    <h2>De 3 à 5 joueurs</h2>
+    <p>Personne ne cache de gemmes : le jeu tire une seule mine au hasard, et tous la cherchent.</p>
+    <ul>
+      <li>Chacun joue à son tour. Toutes les réponses sont visibles par tout le monde.</li>
+      <li>Le premier qui propose la solution exacte gagne aussitôt.</li>
+      <li>Une proposition fausse n’élimine pas. La deuxième, si. Les autres ne voient pas ce qui a été proposé.</li>
+      <li>Si tous les joueurs se trompent deux fois, personne ne gagne.</li>
+    </ul>
+
     <h2>Gemmes en option</h2>
     <ul>
       <li><b>Cristal</b> : il dévie l’onde comme les autres gemmes, sans la teinter.</li>

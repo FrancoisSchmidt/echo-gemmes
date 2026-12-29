@@ -6,7 +6,7 @@ export const RELAYS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.co
 
 const KEEPALIVE = 60;
 const OPEN_TIMEOUT = 8000;
-const MAX_MESSAGE = 16384;
+const MAX_MESSAGE = 65536;
 const GAP = 100; // les relais gratuits jettent les rafales
 const RESEND = 2000;
 const utf8 = new TextEncoder();

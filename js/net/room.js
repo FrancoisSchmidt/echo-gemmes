@@ -252,10 +252,12 @@ export class Room {
     if (this.role === 'guest') this.seek();
   }
 
+  silent(heard) { return Date.now() - heard > LOST_AFTER; }
+
   pulse() {
     if (this.closed || this.status === 'left' || this.status === 'full') return;
     if (this.conn) {
-      if (Date.now() - this.heard > LOST_AFTER) {
+      if (this.silent(this.heard)) {
         const old = this.conn;
         this.lose();
         old.close();

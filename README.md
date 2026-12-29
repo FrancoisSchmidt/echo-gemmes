@@ -1,6 +1,6 @@
 # Écho-Gemmes
 
-Jeu de déduction pour téléphone, contre l'IA ou à deux. Chacun cache ses gemmes dans une mine ; on envoie des ondes, on lit leur point de sortie et leur couleur, et on reconstitue la mine adverse.
+Jeu de déduction pour téléphone, contre l'IA, à deux ou de 3 à 5 joueurs. Chacun cache ses gemmes dans une mine ; on envoie des ondes, on lit leur point de sortie et leur couleur, et on reconstitue la mine adverse.
 
 C'est une page web sans compilation ni serveur : HTML, CSS et JavaScript.
 
@@ -23,6 +23,12 @@ Une fois installé, le mode contre l'IA fonctionne hors ligne.
 Un joueur touche **Inviter un joueur**. L'autre scanne le QR code avec son appareil photo, ouvre le lien reçu ou tape le code à six caractères.
 
 Les téléphones communiquent directement (WebRTC), mis en relation par le service public gratuit de [PeerJS](https://peerjs.com). Si le réseau bloque cette liaison, le jeu passe au bout de quelques secondes par un relais public gratuit (MQTT : EMQX, puis HiveMQ). Les messages y sont chiffrés avec une clé tirée du code de la partie.
+
+## Jouer de 3 à 5
+
+Un joueur touche **Ouvrir un salon**, les autres le rejoignent de la même façon, puis il lance la partie. Le jeu tire une mine au hasard et tous la cherchent, chacun son tour.
+
+Le téléphone de l'hôte garde la mine et arbitre : si l'hôte quitte, la partie s'arrête. S'il est seulement coupé, elle reprend à son retour.
 
 ## Lancer en local
 

@@ -2,7 +2,7 @@ import { PIECES, pieceSet, BASE_SET, RED, BLUE, YELLOW, WHITE, CELLS } from '../
 import { checkLayout, randomLayout, buildGrid, sameLayout, isLayout, cellName } from '../js/engine/board.js';
 import { sendWave, PORTS, portName, askCell } from '../js/engine/wave.js';
 import { WAVE } from '../js/engine/colors.js';
-import { gameState, canPlay, answer, validQuestion, validAnswer } from '../js/engine/game.js';
+import { groupState, gameState, canPlay, answer, validQuestion, validAnswer } from '../js/engine/game.js';
 import { Brain } from '../js/ai/solver.js';
 
 const results = [];
@@ -206,6 +206,30 @@ test('Fins de partie', () => {
   eq(canPlay(gameState([], 0), 0, { t: 'pass' }), false);
 });
 
+test('À plusieurs : tours, deux essais, départs, fin', () => {
+  const wave = (by) => ({ by, q: { t: 'wave', p: 0 }, a: { exit: 1, mask: 0 } });
+  const sol = (by, ok) => ({ by, q: { t: 'solve' }, a: { ok } });
+  const ev = (by, t) => ({ by, q: { t }, a: {} });
+  const st = (log, first = 0, n = 3) => { const s = groupState(log, first, n); return [s.turn, s.phase, s.winner]; };
+  eq(st([], 2), [2, 'play', null]);
+  eq(st([wave(2), wave(0)], 2), [1, 'play', null], 'chacun son tour');
+  eq(st([wave(0), sol(1, true)]), [null, 'over', 1], 'le premier qui trouve gagne aussitôt');
+  eq(st([sol(0, true)]), [null, 'over', 0], 'pas de dernier tour à plusieurs');
+  const one = [sol(0, false), wave(1), wave(2)];
+  eq(st(one), [0, 'play', null], 'une erreur ne suffit pas');
+  const two = [...one, sol(0, false), wave(1), wave(2)];
+  eq(st(two), [1, 'play', null], 'deux erreurs : éliminé, son tour saute');
+  eq(groupState(two, 0, 3).out, [true, false, false]);
+  eq(st([ev(1, 'quit'), wave(0)]), [2, 'play', null], 'départ hors de son tour');
+  eq(st([ev(0, 'quit')]), [1, 'play', null], 'départ pendant son tour');
+  eq(st([ev(0, 'skip')]), [1, 'play', null]);
+  eq(st([ev(0, 'quit'), ev(1, 'quit'), wave(2), sol(2, true)]), [null, 'over', 2], 'dernier présent');
+  const all = [0, 1, 2, 0, 1, 2].map((i) => sol(i, false));
+  eq(st(all), [null, 'over', 'none'], 'tous éliminés');
+  let bad = 0;
+  for (const log of [[wave(1)], [sol(0, true), wave(1)], [ev(1, 'quit'), ev(1, 'quit')]]) try { groupState(log, 0, 3); } catch { bad++; }
+  eq(bad, 3, 'journaux incohérents refusés');
+});
 test('Proposition : une seule erreur suffit à la rendre fausse', () => {
   const l = randomLayout(BASE_SET);
   eq(answer(l, { t: 'solve', layout: structuredClone(l) }).ok, true);
