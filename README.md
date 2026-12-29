@@ -24,6 +24,10 @@ Un joueur touche **Inviter un joueur**. L'autre scanne le QR code avec son appar
 
 Les téléphones communiquent directement (WebRTC), mis en relation par le service public gratuit de [PeerJS](https://peerjs.com). Si le réseau bloque cette liaison, le jeu passe au bout de quelques secondes par un relais public gratuit (MQTT : EMQX, puis HiveMQ). Les messages y sont chiffrés avec une clé tirée du code de la partie.
 
+## Jouer à deux sur le même téléphone
+
+**Jouer à tour de rôle** ne demande aucune connexion. Chacun cache ses gemmes, puis on se passe le téléphone ; un écran neutre s'affiche entre deux joueurs, et aussi quand on reprend une partie.
+
 ## Jouer de 3 à 5
 
 Un joueur touche **Ouvrir un salon**, les autres le rejoignent de la même façon, puis il lance la partie. Le jeu tire une mine au hasard et tous la cherchent, chacun son tour.

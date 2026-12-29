@@ -8,6 +8,7 @@ import { GemEditor, reasonText } from './placement.js';
 import { RayPen, portAt } from './rays.js';
 import { FacePen, faceEnds } from './faces.js';
 import { playersBar, playerName, groupStatus, groupResult } from './group.js';
+import { localName, localStatus, localResult } from './local.js';
 import { ask } from './dialog.js';
 
 const TOOLS = `
@@ -30,7 +31,7 @@ const netBanner = (session) => {
 /** Écran de placement de sa propre mine. */
 export function placementScreen(root, session, { home }) {
   root.innerHTML = `
-    <header class="bar"><button type="button" class="back" aria-label="Accueil">‹</button><h1>Cachez vos gemmes</h1></header>
+    <header class="bar"><button type="button" class="back" aria-label="Accueil">‹</button><h1>${session.mode === 'local' ? `${localName(session, session.me)}, cachez vos gemmes` : 'Cachez vos gemmes'}</h1></header>
     <div class="net"></div>
     <div class="board-box"></div>
     <section class="panel">
@@ -89,6 +90,7 @@ export function playScreen(root, session, { home }) {
     <div class="net"></div>
     ${session.mode === 'group' ? '<ol class="players" aria-label="Joueurs"></ol>' : ''}
     <nav class="tabs" ${session.mode === 'group' ? 'hidden' : ''}><button type="button" data-view="foe">Mine adverse</button><button type="button" data-view="mine">Ma mine</button></nav>
+    <div class="handoff"></div>
     <div class="play">
       <h2 class="col-title" data-title="probe"></h2>
       <h2 class="col-title" data-title="notes"></h2>
@@ -108,6 +110,7 @@ export function playScreen(root, session, { home }) {
     </div>`;
   const $ = (s) => root.querySelector(s);
   const group = session.mode === 'group'; // une seule mine, réponses communes à tous
+  const local = session.mode === 'local'; // un seul téléphone pour deux
   let view = 'foe';
   let mode = 'probe'; // probe | notes : grille affichée sur téléphone
   const wide = window.matchMedia('(min-width: 900px)');
@@ -232,6 +235,10 @@ export function playScreen(root, session, { home }) {
       box.innerHTML = `${last}<p class="hint">Vos deux propositions étaient fausses. Vous pouvez suivre la fin de la partie.</p>`;
       return;
     }
+    if (local && turn !== session.me) {
+      box.innerHTML = phase === 'last' ? `<p>Votre proposition est exacte ! ${localName(session, session.foe)} a encore un dernier tour pour égaliser.</p>` : last;
+      return;
+    }
     const absent = group && session.isHost && turn !== null && !session.players[turn].on;
     const skip = absent ? `<button type="button" class="ghost wide" data-act="skip">Passer le tour de ${playerName(session, turn)} (déconnecté)</button>` : '';
     const label = !q ? 'Choisissez un repère ou une case'
@@ -255,7 +262,7 @@ export function playScreen(root, session, { home }) {
   function result() {
     const { phase, winner, reason } = session.state;
     if (phase !== 'over') { $('.result').innerHTML = ''; return; }
-    if (group) { $('.result').innerHTML = groupResult(session); return; }
+    if (group || local) { $('.result').innerHTML = (group ? groupResult : localResult)(session); return; }
     const kind = winner === 'draw' ? 'draw' : winner === session.me ? 'win' : 'lose';
     const title = { win: 'Gagné !', lose: 'Perdu', draw: 'Égalité' }[kind];
     const text = kind === 'draw' ? 'Vous avez trouvé tous les deux. Rejouez pour vous départager.' : OUTCOME[kind][reason];
@@ -287,7 +294,7 @@ export function playScreen(root, session, { home }) {
     }
     const { turn, phase } = session.state;
     const over = phase === 'over';
-    $('.status').textContent = group ? groupStatus(session) : over ? 'Partie terminée'
+    $('.status').textContent = group ? groupStatus(session) : local ? localStatus(session) : over ? 'Partie terminée'
       : turn === session.me ? (phase === 'last' ? 'Votre dernier tour' : 'À vous de jouer')
         : phase === 'last' ? 'Dernier tour adverse…' : 'L’adversaire réfléchit…';
     $('.status').classList.toggle('mine', turn === session.me);
@@ -295,6 +302,10 @@ export function playScreen(root, session, { home }) {
     else $('.score').textContent = `${session.score[session.me]} – ${session.score[session.foe]}`;
     if (!group) $('.score').setAttribute('aria-label', `Score : vous ${session.score[session.me]}, adversaire ${session.score[session.foe]}`);
     $('.net').innerHTML = netBanner(session);
+    if (local) {
+      $('.handoff').innerHTML = session.mustPass ? `<button type="button" class="main wide" data-act="handoff">Passer le téléphone à ${localName(session, session.foe)}</button>` : '';
+      if (over) for (const [v, i] of [['foe', session.foe], ['mine', session.me]]) $(`[data-view=${v}]`).textContent = `Mine de ${session.name(i)}`;
+    }
     for (const b of root.querySelectorAll('[data-view]')) b.classList.toggle('on', b.dataset.view === view);
     const foe = view === 'foe';
     const showProbe = foe && (wide.matches || mode === 'probe');
@@ -362,6 +373,7 @@ export function playScreen(root, session, { home }) {
       : session.triesLeft > 1 ? 'Si elle est fausse, il vous restera un seul essai.' : 'C’est votre dernier essai : si elle est fausse, vous êtes éliminé.', 'Proposer')) {
       session.ask({ t: 'solve', layout: structuredClone(session.notes.gems) });
     }
+    if (act === 'handoff') session.pass();
     if (act === 'skip') session.skip();
     if (act === 'again') session.rematch();
     if (act === 'home') home();

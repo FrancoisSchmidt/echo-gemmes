@@ -5,7 +5,7 @@ import { joinLink, isLocalOnly } from '../net/protocol.js';
 // Écrans propres aux parties de 3 à 5 joueurs.
 
 /** Les noms viennent des autres téléphones : jamais insérés tels quels. */
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const plain = (session, i) => session.players[i]?.name || `Joueur ${i + 1}`;
 export const playerName = (session, i) => esc(plain(session, i));
 

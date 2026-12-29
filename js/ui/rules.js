@@ -61,6 +61,9 @@ export function rulesScreen(root, { home }) {
       <li>Si celui qui a commencé trouve en premier, l’autre a un dernier tour pour proposer. S’il trouve aussi, il y a égalité et on rejoue.</li>
     </ul>
 
+    <h2>À deux sur un téléphone</h2>
+    <p>Les règles sont les mêmes. Après chaque tour, lisez la réponse, complétez vos notes, puis passez le téléphone : un écran neutre cache les deux mines pendant l’échange.</p>
+
     <h2>De 3 à 5 joueurs</h2>
     <p>Personne ne cache de gemmes : le jeu tire une seule mine au hasard, et tous la cherchent.</p>
     <ul>

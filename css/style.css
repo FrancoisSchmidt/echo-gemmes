@@ -192,6 +192,14 @@ legend { margin-bottom: 8px; }
 .lobby.group .wide { max-width: 360px; }
 .hint.extras:empty { display: none; }
 
+/* Passage du téléphone */
+.curtain { width: 100%; }
+.curtain h2 { font-size: 2.3rem; line-height: 1.1; color: var(--lamp); overflow-wrap: anywhere; }
+.curtain .answer { background: var(--rock); border-radius: var(--r); padding: 10px 14px; text-align: left; }
+.curtain .wide { max-width: 360px; }
+.handoff:not(:empty) { margin-bottom: 8px; }
+.tabs button { overflow: hidden; text-overflow: ellipsis; }
+
 /* Joueurs, en partie à plusieurs */
 .players { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; justify-content: center; }
 .players li { max-width: 100%; padding: 4px 10px; border-radius: 10px; background: #0b1817; color: var(--soft); font-size: .88rem; line-height: 1.3; border: 1.5px solid transparent; }

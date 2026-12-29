@@ -1,9 +1,11 @@
 import { AiSession, NetSession, loadSave, clearSave } from '../session.js';
+import { LocalSession } from '../local.js';
 import { GroupHost, GroupGuest } from '../group.js';
 import { Room } from '../net/room.js';
 import { GroupRoom } from '../net/group-room.js';
 import { newCode, newToken, readCode, codeFromLink, CODE_LENGTH } from '../net/protocol.js';
 import { placementScreen, playScreen, netText, netBanner } from './play.js';
+import { localSetup, curtainScreen } from './local.js';
 import { groupLobby, inviteHTML, inviteClick } from './group.js';
 import { rulesScreen } from './rules.js';
 import { gemSVG } from './board-view.js';
@@ -11,7 +13,7 @@ import { ask } from './dialog.js';
 
 const root = document.getElementById('app');
 const PREFS = 'echo-gemmes.options';
-const prefs = { level: 'medium', clear: false, black: false, name: '', ...JSON.parse(localStorage.getItem(PREFS) ?? '{}') };
+const prefs = { level: 'medium', clear: false, black: false, name: '', names: ['', ''], ...JSON.parse(localStorage.getItem(PREFS) ?? '{}') };
 const savePrefs = () => localStorage.setItem(PREFS, JSON.stringify(prefs));
 
 let session = null;
@@ -31,12 +33,12 @@ function openSession() {
   let shown = null;
   let refresh = null;
   session.onchange = () => {
-    const stage = { playing: 'playing', lobby: 'lobby' }[session.stage] ?? 'placing';
-    const key = stage + session.gameNo;
+    const stage = { playing: 'playing', lobby: 'lobby', curtain: 'curtain' }[session.stage] ?? 'placing';
+    const key = [stage, session.gameNo, session.mode === 'local' ? session.me : ''].join();
     if (key !== shown) {
       shown = key;
       screen(stage);
-      const show = { playing: playScreen, lobby: groupLobby, placing: placementScreen }[stage];
+      const show = { playing: playScreen, lobby: groupLobby, curtain: curtainScreen, placing: placementScreen }[stage];
       refresh = show(root, session, { home: quit, banner: netBanner, onName: (name) => { prefs.name = name; savePrefs(); } });
     } else refresh();
   };
@@ -54,7 +56,7 @@ async function quit() {
     if (!over && session.room.status !== 'left'
       && !await ask('Quitter la partie ?', 'La partie en ligne sera abandonnée pour les deux joueurs.', 'Quitter', 'Rester')) return;
     clearSave();
-  } else if (over || session.stage !== 'playing') clearSave();
+  } else if (over || !(session.stage === 'playing' || session.placed)) clearSave();
   session.leave();
   session = null;
   room = null;
@@ -63,6 +65,12 @@ async function quit() {
 
 function startAi(saved) {
   session = new AiSession(saved ?? { level: prefs.level, ext: { clear: prefs.clear, black: prefs.black } });
+  openSession();
+  session.resume();
+}
+
+function startLocal(saved, names) {
+  session = new LocalSession(saved ?? { names, ext: { clear: prefs.clear, black: prefs.black } });
   openSession();
   session.resume();
 }
@@ -189,7 +197,7 @@ function home() {
     <h1 class="title">Écho-Gemmes</h1>
     <p class="tag">Sondez la mine adverse, écoutez l’écho, trouvez les gemmes.</p>
     <div class="menu">
-      ${saved ? `<button type="button" class="main wide" data-act="resume">Reprendre la partie ${saved.mode === 'ai' ? 'contre l’IA' : 'en ligne'}</button>` : ''}
+      ${saved ? `<button type="button" class="main wide" data-act="resume">Reprendre la partie ${{ ai: 'contre l’IA', local: 'sur ce téléphone' }[saved.mode] ?? 'en ligne'}</button>` : ''}
       <fieldset><legend>Gemmes en option</legend>
         <label class="check"><input type="checkbox" name="clear" ${prefs.clear ? 'checked' : ''}><span>Cristal<small>dévie sans colorer</small></span></label>
         <label class="check"><input type="checkbox" name="black" ${prefs.black ? 'checked' : ''}><span>Obsidienne<small>absorbe l’onde</small></span></label>
@@ -198,6 +206,9 @@ function home() {
         <div class="seg" role="radiogroup" aria-label="Niveau">${[['easy', 'Facile'], ['medium', 'Moyen'], ['hard', 'Difficile']]
     .map(([v, t]) => `<button type="button" role="radio" aria-checked="${prefs.level === v}" class="${prefs.level === v ? 'on' : ''}" data-level="${v}">${t}</button>`).join('')}</div>
         <button type="button" class="${saved ? 'ghost' : 'main'} wide" data-act="ai">Jouer</button>
+      </section>
+      <section class="block"><h2>À deux, sur ce téléphone</h2>
+        <button type="button" class="ghost wide" data-act="local">Jouer à tour de rôle</button>
       </section>
       <section class="block"><h2>À deux téléphones</h2>
         <button type="button" class="ghost wide" data-act="host">Inviter un joueur</button>
@@ -228,6 +239,10 @@ function home() {
     if (act === 'resume') resume(loadSave());
     if (act === 'ai' && await fresh()) { clearSave(); startAi(); }
     if (act === 'host' && await fresh()) { clearSave(); host(); }
+    if (act === 'local' && await fresh()) {
+      screen('lobby');
+      localSetup(root, prefs.names, { home, start: (names) => { prefs.names = names; savePrefs(); clearSave(); startLocal(null, names); } });
+    }
     if (act === 'group' && await fresh()) { clearSave(); hostGroup(); }
     if (act === 'rules') { screen('rules'); rulesScreen(root, { home }); }
   };
@@ -245,6 +260,7 @@ function home() {
 function resume(saved) {
   try {
     if (saved.mode === 'ai') startAi(saved);
+    else if (saved.mode === 'local') startLocal(saved);
     else if (saved.mode === 'group' && saved.isHost) hostGroup(saved);
     else if (saved.mode === 'net' && saved.me === 0) host(saved);
     else join(saved.code, saved);
