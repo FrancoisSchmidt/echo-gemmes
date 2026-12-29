@@ -76,10 +76,11 @@ export function targetAt(ux, uy) {
  *  cells : { case: couleur|null }  contenu connu
  *  marks : { case: 'x' | '?' }     marques personnelles
  *  rays  : [{ pts, hex }]         rayons tracés à la main
+ *  faces : [[[x, y], [x, y]]]     arêtes notées à la main
  *  sel   : { port } ou { cell }    sélection en cours
  *  path  : points d'un trajet, pathHex sa couleur
  */
-export function boardSVG({ gems = [], ports = {}, cells = {}, marks = {}, rays = [], sel = null, path = null, pathHex = '#fff', flash = null } = {}) {
+export function boardSVG({ gems = [], ports = {}, cells = {}, marks = {}, rays = [], faces = [], sel = null, path = null, pathHex = '#fff', flash = null } = {}) {
   let s = '<svg class="board" viewBox="0 0 120 100" role="img" aria-label="Grille de 10 colonnes sur 8 lignes">';
   s += '<g transform="translate(10 10)"><rect class="rock" x="0" y="0" width="100" height="80" rx="1.5"/>';
   if (sel?.port !== undefined) {
@@ -126,6 +127,10 @@ export function boardSVG({ gems = [], ports = {}, cells = {}, marks = {}, rays =
     s += m === 'x'
       ? `<path class="mark" d="M${x - 2} ${y - 2}l4 4m0-4l-4 4"/>`
       : `<circle class="mark" cx="${x}" cy="${y}" r="2.4"/>`;
+  }
+  if (faces.length) {
+    const d = faces.map((ends) => `M${ends.map(([x, y]) => `${x * U} ${y * U}`).join('L')}`).join('');
+    s += `<path class="face-bg" d="${d}"/><path class="face" d="${d}"/>`;
   }
   for (const { pts: list, hex } of rays) {
     const line = pts(list.map(([x, y]) => [Math.max(0, Math.min(COLS, x + 0.5)) * U, Math.max(0, Math.min(ROWS, y + 0.5)) * U]));

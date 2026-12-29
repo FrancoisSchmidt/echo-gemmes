@@ -39,6 +39,21 @@ export function portAt([x, y]) {
   return null;
 }
 
+/** Suit le doigt ou la souris jusqu'au relâchement. */
+export function track(e, onMove, onEnd) {
+  const move = (ev) => { if (ev.pointerId === e.pointerId) onMove(ev); };
+  const end = (ev) => {
+    if (ev.pointerId !== e.pointerId) return;
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', end);
+    window.removeEventListener('pointercancel', end);
+    onEnd(ev.type === 'pointercancel');
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', end);
+  window.addEventListener('pointercancel', end);
+}
+
 /** Dessin au doigt ou à la souris. `active()` dit si l'outil est choisi. */
 export class RayPen {
   constructor({ board, units, rays, active, onChange }) {
@@ -66,29 +81,20 @@ export class RayPen {
     const ray = [p];
     let moved = false;
     this.current = ray;
-    const move = (ev) => {
-      if (ev.pointerId !== e.pointerId) return;
+    track(e, (ev) => {
       const to = this.point(ev);
       if (!to.ok || !to.clear) return;
       extend(ray, to.p);
       if (ray.length > 1) moved = true;
       this.onChange();
-    };
-    const end = (ev) => {
-      if (ev.pointerId !== e.pointerId) return;
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', end);
-      window.removeEventListener('pointercancel', end);
+    }, (cancelled) => {
       this.current = null;
-      if (ev.type !== 'pointercancel') {
+      if (!cancelled) {
         if (ray.length > 1) this.rays.push(ray);
         else if (!moved) this.erase(p);
       }
       this.onChange();
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', end);
-    window.addEventListener('pointercancel', end);
+    });
   }
 
   /** Un simple appui efface le dernier rayon passant par là. */

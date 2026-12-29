@@ -6,6 +6,7 @@ import { cellName } from '../engine/board.js';
 import { boardSVG } from './board-view.js';
 import { GemEditor, reasonText } from './placement.js';
 import { RayPen, portAt } from './rays.js';
+import { FacePen, faceEnds } from './faces.js';
 import { ask } from './dialog.js';
 
 const TOOLS = `
@@ -65,6 +66,11 @@ export function placementScreen(root, session, { home }) {
   return () => { editor.render(); update(); };
 }
 
+const PEN_HINT = {
+  ray: 'Partez d’un repère et suivez le trajet. Touchez un rayon pour l’effacer.',
+  face: 'Touchez une case pour une arête en biais, un bord de case pour une arête droite. Touchez encore pour changer ou effacer.',
+};
+
 const OUTCOME = {
   win: { solved: 'Vous avez localisé toutes les gemmes.', wrong: 'L’adversaire s’est trompé dans sa proposition.', lastWrong: 'Votre proposition était exacte, et l’adversaire a manqué son dernier tour.' },
   lose: { solved: 'L’adversaire a localisé toutes vos gemmes.', wrong: 'Votre proposition contenait une erreur.', lastWrong: 'L’adversaire avait trouvé, et votre dernière proposition était fausse.' },
@@ -91,7 +97,7 @@ export function playScreen(root, session, { home }) {
       <div class="action"></div>
       <div class="notes">
         <div class="tools">${TOOLS}<button type="button" data-tool="clear">Effacer</button></div>
-        <div class="tray-row"><div class="tray"></div><button type="button" class="chip pen" data-act="ray"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17V6h13"/><path d="M12.5 2.5 16 6l-3.5 3.5"/></svg>Rayon</button></div>
+        <div class="tray-row"><div class="tray"></div><button type="button" class="chip pen" data-pen="ray"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17V6h13"/><path d="M12.5 2.5 16 6l-3.5 3.5"/></svg>Rayon</button><button type="button" class="chip pen" data-pen="face"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17 17 3" stroke-width="3"/><path d="M3 9V3h6M17 11v6h-6" stroke-width="1.3"/></svg>Arête</button></div>
         <p class="hint"></p>
         <button type="button" class="main wide" data-act="solve">Proposer cette solution</button>
       </div>
@@ -106,9 +112,11 @@ export function playScreen(root, session, { home }) {
   let seen = session.log.length;
   let flash = null;
 
-  let drawing = false; // outil Rayon
+  let drawing = null; // outil choisi : ray | face
   let pen = null;
-  session.notes.rays ??= []; // partie enregistrée avant l'ajout des rayons
+  let facePen = null;
+  session.notes.rays ??= []; // partie enregistrée avant l'ajout de ces outils
+  session.notes.faces ??= {};
 
   const isOver = () => session.state.phase === 'over';
   const truth = () => isOver() && session.theirs;
@@ -131,6 +139,10 @@ export function playScreen(root, session, { home }) {
     const known = ports[portAt(list[0])] ?? ports[portAt(list.at(-1))];
     return { pts: list, hex: known && !known.a.absorbed ? answerHex({ t: 'wave' }, known.a) : '#ffa262' };
   });
+  const drawn = (ports) => ({
+    marks: session.notes.marks, rays: rays(ports),
+    faces: facePen?.all() ?? Object.entries(session.notes.faces).map(([key, v]) => faceEnds(key, v)),
+  });
   const pathOf = (layout) => {
     if (!shown || shown.q.t !== 'wave') return {};
     const path = [];
@@ -147,7 +159,7 @@ export function playScreen(root, session, { home }) {
         return { ...k, cells: {}, gems: Object.entries(session.theirs).map(([id, pos]) => ({ id, pos })), ...pathOf(session.theirs) };
       }
       // Sur téléphone, les hypothèses restent visibles ; à côté de l'autre grille, elles feraient doublon.
-      return { ...k, ...(wide.matches ? { gems: [] } : { marks: session.notes.marks, rays: rays(k.ports) }), sel, flash };
+      return { ...k, ...(wide.matches ? { gems: [] } : drawn(k.ports)), sel, flash };
     },
     onPoint: (t) => {
       if (isOver()) return;
@@ -162,7 +174,7 @@ export function playScreen(root, session, { home }) {
     canEdit: () => !isOver(),
     decor: () => {
       const k = knowledge(session.me);
-      return { ...k, marks: session.notes.marks, rays: rays(k.ports), flash };
+      return { ...k, ...drawn(k.ports), flash };
     },
     onTap: (t) => {
       if (isOver() || t?.cell === undefined) return;
@@ -176,15 +188,21 @@ export function playScreen(root, session, { home }) {
 
   pen = new RayPen({
     board: $('[data-for=notes]'), units: (e) => editor.units(e), rays: session.notes.rays,
-    active: () => drawing && !isOver(),
+    active: () => drawing === 'ray' && !isOver(),
     onChange: () => { if (pen.current) editor.render(); else session.changed(); },
   });
-  // Prendre une gemme quitte l'outil ; « Effacer » vise les rayons tant qu'il est choisi.
-  $('.tray').addEventListener('pointerdown', (e) => { if (e.target.closest('[data-gem]')) drawing = false; }, true);
+  facePen = new FacePen({
+    board: $('[data-for=notes]'), units: (e) => editor.units(e), faces: session.notes.faces,
+    active: () => drawing === 'face' && !isOver(),
+    onChange: () => { if (facePen.current) editor.render(); else session.changed(); },
+  });
+  // Prendre une gemme quitte l'outil ; « Effacer » ne vise que ce que l'outil choisi dessine.
+  $('.tray').addEventListener('pointerdown', (e) => { if (e.target.closest('[data-gem]')) drawing = null; }, true);
   $('.tools').addEventListener('click', (e) => {
     if (!drawing || !e.target.closest('[data-tool=clear]')) return;
     e.stopPropagation();
-    session.notes.rays.length = 0;
+    if (drawing === 'ray') session.notes.rays.length = 0;
+    else for (const key of Object.keys(session.notes.faces)) delete session.notes.faces[key];
     session.changed();
   }, true);
 
@@ -292,11 +310,13 @@ export function playScreen(root, session, { home }) {
     const { check } = editor;
     const why = reasonText(check);
     const mineTurn = turn === session.me && !session.pending;
-    $('.pen').classList.toggle('on', drawing);
-    $('.pen').setAttribute('aria-pressed', drawing);
-    $('.hint').textContent = drawing ? 'Partez d’un repère et suivez le trajet. Touchez un rayon pour l’effacer.' : why || (check.ok
+    for (const b of root.querySelectorAll('[data-pen]')) {
+      b.classList.toggle('on', b.dataset.pen === drawing);
+      b.setAttribute('aria-pressed', b.dataset.pen === drawing);
+    }
+    $('.hint').textContent = PEN_HINT[drawing] ?? (why || (check.ok
       ? (mineTurn ? 'Solution complète. Une seule erreur fait perdre la partie.' : 'Solution complète. Attendez votre tour pour la proposer.')
-      : 'Posez vos hypothèses. Touchez une case vide pour la marquer d’une croix ou d’un rond.');
+      : 'Posez vos hypothèses. Touchez une case vide pour la marquer d’une croix ou d’un rond.'));
     $('.hint').classList.toggle('warn', Boolean(why) && !drawing);
     $('[data-act=solve]').disabled = !check.ok || !mineTurn;
     action();
@@ -321,7 +341,7 @@ export function playScreen(root, session, { home }) {
       flash = null;
       session.ask(sel.port !== undefined ? { t: 'wave', p: sel.port } : { t: 'cell', c: sel.cell });
     }
-    if (act === 'ray') { drawing = !drawing; editor.selected = null; update(); }
+    if (b.dataset.pen) { drawing = drawing === b.dataset.pen ? null : b.dataset.pen; editor.selected = null; update(); }
     if (act === 'notes') { mode = 'notes'; update(); }
     if (act === 'pass' && await ask('Renoncer au dernier tour ?', 'L’adversaire gagnera la partie.', 'Renoncer')) session.ask({ t: 'pass' });
     if (act === 'solve' && await ask('Proposer cette solution ?', 'Si une seule gemme est mal placée, vous perdez la partie.', 'Proposer')) {
