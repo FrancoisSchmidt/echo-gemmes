@@ -69,20 +69,23 @@ export const TRIES = 2;
 /**
  * État d'une partie de 3 à 5 joueurs qui cherchent la même mine :
  * { turn, phase, winner, misses, out }. Le journal y connaît deux entrées de plus :
- * « skip » (tour passé d'un joueur déconnecté) et « quit » (départ, à tout moment).
+ * « skip » (tour passé d'un joueur déconnecté) et « quit » (départ, à tout moment),
+ * ainsi que « hidden » : question d'un autre joueur, dont on ne sait rien en mode normal.
+ * En mode Blitz, on propose à tout moment et une erreur ne consomme pas le tour.
  *   winner : rang du gagnant, ou 'none' si tous sont éliminés
  */
-export function groupState(log, first, count) {
+export function groupState(log, first, count, blitz = false) {
   const misses = Array(count).fill(0);
   const out = Array(count).fill(false);
   let turn = first;
   let winner = null;
   for (const { by, q, a } of log) {
-    if (winner !== null || out[by] || (q.t !== 'quit' && by !== turn)) throw new Error('journal incohérent');
+    if (winner !== null || out[by] || (q.t !== 'quit' && by !== turn && !(blitz && q.t === 'solve'))) throw new Error('journal incohérent');
     if (q.t === 'quit') out[by] = true;
     if (q.t === 'solve') {
       if (a.ok) { winner = by; continue; }
       out[by] = ++misses[by] >= TRIES;
+      if (blitz && !out[by]) continue;
     }
     if (by !== turn) continue;
     let next = null;

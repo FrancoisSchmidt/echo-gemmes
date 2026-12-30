@@ -32,6 +32,13 @@ Les téléphones communiquent directement (WebRTC), mis en relation par le servi
 
 Un joueur touche **Ouvrir un salon**, les autres le rejoignent de la même façon, puis il lance la partie. Le jeu tire une mine au hasard et tous la cherchent, chacun son tour.
 
+L'hôte choisit le mode dans le salon :
+
+- **Normal** : chacun ne voit que ses propres réponses et propose une solution à son tour.
+- **Blitz** : toutes les réponses sont communes et chacun peut proposer une solution à tout moment.
+
+Dans les deux modes, la deuxième proposition fausse élimine.
+
 Le téléphone de l'hôte garde la mine et arbitre : si l'hôte quitte, la partie s'arrête. S'il est seulement coupé, elle reprend à son retour.
 
 ## Lancer en local

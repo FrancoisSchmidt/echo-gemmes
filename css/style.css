@@ -180,13 +180,14 @@ legend { margin-bottom: 8px; }
 @keyframes sonar { from { transform: scale(.1); opacity: 1; } to { transform: scale(1); opacity: 0; } }
 
 .lobby.group { margin: 0; }
-.roster, .name { width: 100%; max-width: 360px; text-align: left; }
-.roster h2 { font-size: 1rem; margin-bottom: 6px; }
+.roster, .name, .mode { width: 100%; max-width: 360px; text-align: left; }
+.roster h2, .mode h2 { font-size: 1rem; margin-bottom: 6px; }
 .roster li { display: flex; align-items: baseline; gap: 8px; padding: 9px 12px; background: var(--rock); border-radius: 10px; }
 .roster li + li { margin-top: 6px; }
 .roster b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .roster span { font-size: .84rem; color: var(--soft); }
 .roster .off, .players .off { opacity: .55; }
+.mode .seg { margin-bottom: 8px; }
 .name { display: grid; gap: 6px; font-weight: 700; }
 .name input { width: 100%; min-height: 46px; background: #0b1817; border: 1px solid var(--line); border-radius: var(--r); padding: 0 14px; }
 .lobby.group .wide { max-width: 360px; }

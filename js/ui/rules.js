@@ -67,10 +67,15 @@ export function rulesScreen(root, { home }) {
     <h2>De 3 à 5 joueurs</h2>
     <p>Personne ne cache de gemmes : le jeu tire une seule mine au hasard, et tous la cherchent.</p>
     <ul>
-      <li>Chacun joue à son tour. Toutes les réponses sont visibles par tout le monde.</li>
+      <li>Chacun joue à son tour : une onde ou une case.</li>
       <li>Le premier qui propose la solution exacte gagne aussitôt.</li>
       <li>Une proposition fausse n’élimine pas. La deuxième, si. Les autres ne voient pas ce qui a été proposé.</li>
       <li>Si tous les joueurs se trompent deux fois, personne ne gagne.</li>
+    </ul>
+    <p>L’hôte choisit le mode dans le salon :</p>
+    <ul>
+      <li><b>Normal</b> : chacun ne voit que ses propres réponses. Proposer une solution se fait à son tour, à la place d’une question.</li>
+      <li><b>Blitz</b> : tout le monde voit toutes les réponses. Chacun peut proposer une solution à tout moment, même hors de son tour, et une erreur ne fait pas perdre son tour.</li>
     </ul>
 
     <h2>Gemmes en option</h2>

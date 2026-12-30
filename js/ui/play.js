@@ -109,7 +109,8 @@ export function playScreen(root, session, { home }) {
       <section class="log-box"><h2 class="log-title"></h2><ol class="log"></ol></section>
     </div>`;
   const $ = (s) => root.querySelector(s);
-  const group = session.mode === 'group'; // une seule mine, réponses communes à tous
+  const group = session.mode === 'group'; // une seule mine pour tous
+  const shared = group && session.blitz; // réponses communes à tous
   const local = session.mode === 'local'; // un seul téléphone pour deux
   let view = 'foe';
   let mode = 'probe'; // probe | notes : grille affichée sur téléphone
@@ -132,7 +133,7 @@ export function playScreen(root, session, { home }) {
     const ports = {};
     const cells = {};
     for (const e of session.log) {
-      if (!group && e.by !== by) continue;
+      if (!shared && e.by !== by) continue;
       if (e.q.t === 'wave') {
         ports[e.q.p] = { a: e.a, to: e.a.exit };
         if (!e.a.absorbed) ports[e.a.exit] = { a: e.a, to: e.q.p };
@@ -223,17 +224,13 @@ export function playScreen(root, session, { home }) {
       return;
     }
     const q = !sel ? null : sel.port !== undefined ? { t: 'wave', p: sel.port } : { t: 'cell', c: sel.cell };
-    const known = q && session.log.find((e) => (group || e.by === session.me) && e.q.t === q.t && e.q.p === q.p && e.q.c === q.c);
+    const known = q && session.log.find((e) => (shared || e.by === session.me) && e.q.t === q.t && e.q.p === q.p && e.q.c === q.c);
     let last = '';
-    const mineLog = session.log.filter((e) => (group || e.by === session.me) && ['wave', 'cell'].includes(e.q.t));
+    const mineLog = session.log.filter((e) => (shared || e.by === session.me) && ['wave', 'cell'].includes(e.q.t));
     const shownEntry = known ?? (!sel && mineLog.at(-1));
     if (shownEntry) {
       const hex = answerHex(shownEntry.q, shownEntry.a);
       last = `<p class="answer"><i style="background:${hex ?? 'transparent'}"></i><span><b>${questionText(shownEntry.q)}</b> ${answerText(shownEntry.q, shownEntry.a)}</span></p>`;
-    }
-    if (group && session.out) {
-      box.innerHTML = `${last}<p class="hint">Vos deux propositions étaient fausses. Vous pouvez suivre la fin de la partie.</p>`;
-      return;
     }
     if (local && turn !== session.me) {
       box.innerHTML = phase === 'last' ? `<p>Votre proposition est exacte ! ${localName(session, session.foe)} a encore un dernier tour pour égaliser.</p>` : last;
@@ -241,6 +238,10 @@ export function playScreen(root, session, { home }) {
     }
     const absent = group && session.isHost && turn !== null && !session.players[turn].on;
     const skip = absent ? `<button type="button" class="ghost wide" data-act="skip">Passer le tour de ${playerName(session, turn)} (déconnecté)</button>` : '';
+    if (group && session.out) {
+      box.innerHTML = `${last}<p class="hint">Vos deux propositions étaient fausses. Vous pouvez suivre la fin de la partie.</p>${skip}`;
+      return;
+    }
     const label = !q ? 'Choisissez un repère ou une case'
       : q.t === 'wave' ? `Envoyer l’onde depuis ${portName(q.p)}` : `Sonder la case ${cellName(q.c)}`;
     box.innerHTML = `${last}<button type="button" class="main wide" data-act="ask" ${q && mineTurn ? '' : 'disabled'}>${session.pending ? 'Réponse en cours…' : label}</button>${skip}`;
@@ -248,12 +249,12 @@ export function playScreen(root, session, { home }) {
 
   function log() {
     const by = view === 'foe' ? session.me : session.foe;
-    const list = session.log.map((e, i) => ({ e, i })).filter(({ e }) => group || e.by === by).reverse();
+    const list = session.log.map((e, i) => ({ e, i })).filter(({ e }) => shared || e.by === by).reverse();
     const canTrace = view === 'mine' || (truth() && (wide.matches || mode === 'probe'));
-    $('.log-title').textContent = group ? 'Toutes les réponses' : view === 'foe' ? 'Mes réponses' : 'Ce que l’adversaire sait';
+    $('.log-title').textContent = shared ? 'Toutes les réponses' : view === 'foe' ? 'Mes réponses' : 'Ce que l’adversaire sait';
     $('.log').innerHTML = list.map(({ e, i }) => {
       const hex = answerHex(e.q, e.a);
-      const inner = `<i style="background:${hex ?? 'transparent'}"></i><b>${questionText(e.q)}</b><span>${answerText(e.q, e.a)}${group ? `<small>${playerName(session, e.by)}</small>` : ''}</span>`;
+      const inner = `<i style="background:${hex ?? 'transparent'}"></i><b>${questionText(e.q)}</b><span>${answerText(e.q, e.a)}${shared ? `<small>${playerName(session, e.by)}</small>` : ''}</span>`;
       return `<li>${canTrace && e.q.t === 'wave'
         ? `<button type="button" data-log="${i}" class="${shown === e ? 'on' : ''}">${inner}<em>trajet</em></button>` : `<div>${inner}</div>`}</li>`;
     }).join('') || `<li class="none">${view === 'foe' ? 'Aucune question posée pour l’instant.' : 'L’adversaire n’a encore rien demandé.'}</li>`;
@@ -285,7 +286,7 @@ export function playScreen(root, session, { home }) {
       const answered = session.log.slice(seen).some((x) => x.by === session.me);
       seen = session.log.length;
       if (answered) sel = null;
-      if (group || e.by === session.me) {
+      if (shared || e.by === session.me) {
         flash = e.q.t === 'wave' ? [e.q.p, ...(e.a.absorbed ? [] : [e.a.exit])] : null;
         setTimeout(() => { flash = null; }, 1500);
         if (answered) navigator.vibrate?.(30);
@@ -334,16 +335,19 @@ export function playScreen(root, session, { home }) {
     }
     const { check } = editor;
     const why = reasonText(check);
-    const mineTurn = turn === session.me && !session.pending;
+    const canSolve = session.canAsk({ t: 'solve' });
     for (const b of root.querySelectorAll('[data-pen]')) {
       b.classList.toggle('on', b.dataset.pen === drawing);
       b.setAttribute('aria-pressed', b.dataset.pen === drawing);
     }
     $('.hint').textContent = PEN_HINT[drawing] ?? (why || (check.ok
-      ? (mineTurn ? `Solution complète. ${!group ? 'Une seule erreur fait perdre la partie.' : session.triesLeft > 1 ? 'Vous avez droit à deux propositions.' : 'C’est votre dernier essai.'}` : 'Solution complète. Attendez votre tour pour la proposer.')
+      ? (group && session.out ? 'Vos deux propositions étaient fausses.'
+        : session.pending?.t === 'solve' ? 'Vérification de votre proposition…'
+          : canSolve ? `Solution complète. ${!group ? 'Une seule erreur fait perdre la partie.' : session.triesLeft > 1 ? 'Vous avez droit à deux propositions.' : 'Votre première proposition était fausse : c’est votre dernier essai.'}`
+            : 'Solution complète. Attendez votre tour pour la proposer.')
       : 'Posez vos hypothèses. Touchez une case vide pour la marquer d’une croix ou d’un rond.'));
     $('.hint').classList.toggle('warn', Boolean(why) && !drawing);
-    $('[data-act=solve]').disabled = !check.ok || !mineTurn;
+    $('[data-act=solve]').disabled = !check.ok || !canSolve;
     action();
     log();
     result();
@@ -369,8 +373,9 @@ export function playScreen(root, session, { home }) {
     if (b.dataset.pen) { drawing = drawing === b.dataset.pen ? null : b.dataset.pen; editor.selected = null; update(); }
     if (act === 'notes') { mode = 'notes'; update(); }
     if (act === 'pass' && await ask('Renoncer au dernier tour ?', 'L’adversaire gagnera la partie.', 'Renoncer')) session.ask({ t: 'pass' });
+    const game = session.gameNo; // en Blitz, la partie peut finir pendant la question
     if (act === 'solve' && await ask('Proposer cette solution ?', !group ? 'Si une seule gemme est mal placée, vous perdez la partie.'
-      : session.triesLeft > 1 ? 'Si elle est fausse, il vous restera un seul essai.' : 'C’est votre dernier essai : si elle est fausse, vous êtes éliminé.', 'Proposer')) {
+      : session.triesLeft > 1 ? 'Si elle est fausse, il vous restera un seul essai.' : 'C’est votre dernier essai : si elle est fausse, vous êtes éliminé.', 'Proposer') && game === session.gameNo) {
       session.ask({ t: 'solve', layout: structuredClone(session.notes.gems) });
     }
     if (act === 'handoff') session.pass();

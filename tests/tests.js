@@ -1,3 +1,4 @@
+import { GroupHost } from '../js/group.js';
 import { PIECES, pieceSet, BASE_SET, RED, BLUE, YELLOW, WHITE, CELLS } from '../js/engine/pieces.js';
 import { checkLayout, randomLayout, buildGrid, sameLayout, isLayout, cellName } from '../js/engine/board.js';
 import { sendWave, PORTS, portName, askCell } from '../js/engine/wave.js';
@@ -229,6 +230,54 @@ test('À plusieurs : tours, deux essais, départs, fin', () => {
   let bad = 0;
   for (const log of [[wave(1)], [sol(0, true), wave(1)], [ev(1, 'quit'), ev(1, 'quit')]]) try { groupState(log, 0, 3); } catch { bad++; }
   eq(bad, 3, 'journaux incohérents refusés');
+});
+test('Blitz : proposer hors de son tour', () => {
+  const wave = (by) => ({ by, q: { t: 'wave', p: 0 }, a: { exit: 1, mask: 0 } });
+  const sol = (by, ok) => ({ by, q: { t: 'solve' }, a: { ok } });
+  const st = (log) => { const s = groupState(log, 0, 3, true); return [s.turn, s.phase, s.winner]; };
+  eq(st([sol(2, true)]), [null, 'over', 2], 'gagner hors de son tour');
+  eq(st([sol(2, false)]), [0, 'play', null], 'le tour ne bouge pas');
+  eq(st([sol(0, false)]), [0, 'play', null], 'une erreur ne consomme pas le tour');
+  eq(st([sol(0, false), sol(0, false)]), [1, 'play', null], 'éliminé pendant son tour');
+  eq(st([sol(1, false), sol(1, false), wave(0)]), [2, 'play', null], 'éliminé hors de son tour');
+  eq(st([0, 1, 2, 0, 1, 2].map((i) => sol(i, false))), [null, 'over', 'none']);
+  let bad = 0;
+  for (const log of [[wave(1)], [sol(1, false), sol(1, false), sol(1, true)]]) try { st(log); } catch { bad++; }
+  eq(bad, 2, 'question hors de son tour ou après élimination');
+});
+test('Arbitre : réponses privées en normal, communes en Blitz', () => {
+  const setup = (blitz) => {
+    const sent = {};
+    const room = { sendTo: (token, m) => { sent[token] = m; }, broadcast() {}, close() {} };
+    const host = new GroupHost({ code: 'X', token: 'a', ext: {}, blitz, players: ['a', 'b', 'c'].map((token) => ({ token, name: token, score: 0 })) }, room);
+    host.changed = () => {}; // n'écrase pas la partie enregistrée
+    for (const p of host.players) p.on = true;
+    host.start();
+    host.first = 0;
+    return { host, sent };
+  };
+  const wave = { t: 'wave', p: 3 };
+  let bad = randomLayout(BASE_SET);
+  for (const blitz of [false, true]) {
+    const { host, sent } = setup(blitz);
+    while (sameLayout(bad, host.theirs)) bad = randomLayout(BASE_SET);
+    host.ask(wave);
+    eq(sent.b.log[0].q.t, blitz ? 'wave' : 'hidden');
+    eq(JSON.stringify(sent.b).includes('exit'), blitz, 'réponse transmise ?');
+    eq(sent.b.theirs, null, 'mine jamais envoyée en cours de partie');
+    host.receive('b', { t: 'ask', g: host.gameNo, n: 0, q: wave });
+    eq(sent.b.log[1].q.t, 'wave', 'on reçoit toujours ses réponses');
+    // Tour de c : b propose, et sa demande arrive deux fois.
+    const ask = { t: 'ask', g: host.gameNo, n: 1, q: { t: 'solve', layout: bad } };
+    host.receive('b', ask);
+    host.receive('b', ask);
+    eq(host.state.misses, [0, blitz ? 1 : 0, 0], 'comptée une fois en Blitz, refusée en normal');
+    eq(host.state.turn, 2);
+    if (blitz) {
+      host.receive('b', { ...ask, n: 2, q: { t: 'solve', layout: structuredClone(host.theirs) } });
+      eq([host.state.winner, sent.c.theirs !== null], [1, true]);
+    }
+  }
 });
 test('Proposition : une seule erreur suffit à la rendre fausse', () => {
   const l = randomLayout(BASE_SET);

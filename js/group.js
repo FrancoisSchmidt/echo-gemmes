@@ -5,6 +5,8 @@ import { Session } from './session.js';
 // Partie de 3 à 5 joueurs : une seule mine, tirée au hasard, que tous cherchent.
 // Le téléphone de l'hôte la garde et arbitre. À chaque changement, il envoie
 // l'état complet de la partie : une coupure se rattrape donc d'elle-même.
+// Mode normal : chacun ne reçoit que ses propres réponses. Mode Blitz : toutes les
+// réponses sont communes, et chacun peut proposer une solution à tout moment.
 
 export const MIN_PLAYERS = 3;
 export const MAX_PLAYERS = 5;
@@ -12,20 +14,32 @@ export const NAME_LENGTH = 14;
 
 export const cleanName = (name) => String(name ?? '').replace(/[\p{C}\s]+/gu, ' ').trim().slice(0, NAME_LENGTH).trim();
 
+const SECRET = ['wave', 'cell'];
+const movesOf = (log, i) => log.filter((e) => e.by === i).length;
+
 class GroupSession extends Session {
   constructor(data) {
-    super({ mode: 'group', me: 0, players: [], ...data });
+    super({ mode: 'group', blitz: false, me: 0, players: [], ...data });
   }
 
   get fields() {
-    return ['mode', 'isHost', 'ext', 'gameNo', 'first', 'me', 'stage', 'theirs', 'notes', 'log', 'pending', 'players', 'code', 'token'];
+    return ['mode', 'blitz', 'isHost', 'ext', 'gameNo', 'first', 'me', 'stage', 'theirs', 'notes', 'log', 'pending', 'players', 'code', 'token'];
   }
 
-  get state() { return groupState(this.log, this.first, this.players.length); }
+  get state() { return groupState(this.log, this.first, this.players.length, this.blitz); }
 
   get triesLeft() { return TRIES - this.state.misses[this.me]; }
 
   get out() { return this.state.out[this.me]; }
+
+  /** Le joueur `i` peut-il jouer `q` maintenant ? */
+  allows(i, q) {
+    if (this.stage !== 'playing' || q.t === 'pass') return false;
+    const { phase, turn, out } = this.state;
+    return phase !== 'over' && !out[i] && (turn === i || (this.blitz && q.t === 'solve'));
+  }
+
+  canAsk(q) { return !this.pending && this.allows(this.me, q); }
 
   reset(first = 0) {
     Object.assign(this, { first, stage: 'lobby', theirs: null, notes: { gems: {}, marks: {}, rays: [], faces: {} }, log: [], pending: null });
@@ -53,7 +67,8 @@ export class GroupHost extends GroupSession {
   view(i) {
     const over = this.stage === 'playing' && this.state.phase === 'over';
     return {
-      mode: 'group', g: this.gameNo, me: i, stage: this.stage, first: this.first, ext: this.ext, log: this.log,
+      mode: 'group', g: this.gameNo, me: i, stage: this.stage, first: this.first, ext: this.ext, blitz: this.blitz,
+      log: this.blitz ? this.log : this.log.map((e) => (e.by !== i && SECRET.includes(e.q.t) ? { by: e.by, q: { t: 'hidden' }, a: {} } : e)),
       players: this.players.map(({ name, on, score }) => ({ name, on, score })), theirs: over ? this.theirs : null,
     };
   }
@@ -89,11 +104,17 @@ export class GroupHost extends GroupSession {
     const i = this.index(token);
     if (i < 0) return;
     if (m.t === 'name') this.rename(cleanName(m.name), i);
-    if (m.t === 'ask' && m.g === this.gameNo && m.n === this.log.length && validQuestion(m.q, this.ids)) this.play(i, m.q);
+    if (m.t === 'ask' && m.g === this.gameNo && m.n === movesOf(this.log, i) && validQuestion(m.q, this.ids)) this.play(i, m.q);
   }
 
   rename(name, i = this.me) {
     this.players[i].name = name;
+    this.publish();
+  }
+
+  setBlitz(blitz) {
+    if (this.stage !== 'lobby') return;
+    this.blitz = blitz;
     this.publish();
   }
 
@@ -112,7 +133,7 @@ export class GroupHost extends GroupSession {
   ask(q) { if (this.canAsk(q)) this.play(this.me, q); }
 
   play(i, q) {
-    if (this.stage !== 'playing' || this.state.turn !== i || q.t === 'pass') return;
+    if (!this.allows(i, q)) return;
     const a = answer(this.theirs, q);
     // La proposition elle-même reste secrète : les autres savent seulement si elle est juste.
     this.log.push({ by: i, q: q.t === 'solve' ? { t: 'solve' } : q, a });
@@ -142,7 +163,7 @@ export class GroupHost extends GroupSession {
   }
 }
 
-const EVENTS = ['skip', 'quit'];
+const EVENTS = ['skip', 'quit', 'hidden'];
 
 export class GroupGuest extends GroupSession {
   constructor(data, room) {
@@ -155,6 +176,7 @@ export class GroupGuest extends GroupSession {
   /** Remplace la partie par l'état reçu de l'hôte ; faux s'il est malformé. */
   apply(m) {
     const ext = { clear: m.ext?.clear === true, black: m.ext?.black === true };
+    const blitz = m.blitz === true;
     const { players, log } = m;
     if (!Number.isInteger(m.g) || !Array.isArray(players) || !Array.isArray(log) || !['lobby', 'playing'].includes(m.stage)
       || players.length < 1 || players.length > MAX_PLAYERS) return false;
@@ -163,16 +185,18 @@ export class GroupGuest extends GroupSession {
     const fine = log.every((e) => e && seat(e.by) && e.q && (EVENTS.includes(e.q.t) || e.q.t === 'solve'
       || (e.q.t !== 'pass' && validQuestion(e.q, []))) && validAnswer(e.q, e.a));
     if (!fine) return false;
-    try { groupState(log, m.first, players.length); } catch { return false; }
+    try { groupState(log, m.first, players.length, blitz); } catch { return false; }
 
     if (m.g !== this.gameNo || m.stage !== this.stage) this.reset();
-    if (log.length !== this.log.length) this.pending = null;
+    // En Blitz, le coup d'un autre peut croiser le nôtre : seul un coup à nous y répond.
+    if (movesOf(log, m.me) !== movesOf(this.log, m.me)) this.pending = null;
     // Garde les entrées déjà connues : l'écran s'y réfère.
     const old = this.log;
     this.log = log.map((e, i) => (JSON.stringify(old[i]) === JSON.stringify(e) ? old[i] : e));
     this.players = players.map((p) => ({ name: cleanName(p?.name), on: p?.on === true, score: Number.isInteger(p?.score) ? p.score : 0 }));
-    Object.assign(this, { ext, gameNo: m.g, me: m.me, first: m.first, stage: m.stage });
+    Object.assign(this, { ext, blitz, gameNo: m.g, me: m.me, first: m.first, stage: m.stage });
     this.theirs = isLayout(m.theirs, this.ids) ? m.theirs : null;
+    if (this.pending && !this.allows(this.me, this.pending)) this.pending = null;
     this.changed();
     return true;
   }
@@ -180,7 +204,8 @@ export class GroupGuest extends GroupSession {
   /** Après une reconnexion : la question en attente a pu se perdre. */
   resume() { if (this.pending) this.sendAsk(); }
 
-  sendAsk() { this.room.send({ t: 'ask', g: this.gameNo, n: this.log.length, q: this.pending }); }
+  /** `n` compte nos propres coups : renvoyer une demande déjà traitée est sans effet. */
+  sendAsk() { this.room.send({ t: 'ask', g: this.gameNo, n: movesOf(this.log, this.me), q: this.pending }); }
 
   ask(q) {
     if (!this.canAsk(q)) return;
