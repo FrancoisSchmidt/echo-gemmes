@@ -114,7 +114,7 @@ export function playScreen(root, session, { home }) {
   const local = session.mode === 'local'; // un seul téléphone pour deux
   let view = 'foe';
   let mode = 'probe'; // probe | notes : grille affichée sur téléphone
-  const wide = window.matchMedia('(min-width: 900px)');
+  const wide = window.matchMedia('(min-width: 900px) and (min-height: 521px)');
   let sel = null;
   let shown = null; // entrée du journal dont on affiche le trajet
   let seen = session.log.length;

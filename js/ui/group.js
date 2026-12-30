@@ -17,10 +17,10 @@ export function inviteHTML(code) {
   return `
     ${isLocalOnly() ? '<p class="hint warn" role="alert">Le jeu est ouvert en local : un téléphone ne pourra pas ouvrir ce QR code. Ouvrez plutôt la version en ligne (GitHub Pages).</p>' : ''}
     <div class="qr">${qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true })}</div>
-    <p>Scannez ce code avec l’appareil photo de l’autre téléphone.</p>
+    <div class="part"><p>Scannez ce code avec l’appareil photo de l’autre téléphone.</p>
     <p class="or">ou entrez ce code dans « Rejoindre »</p>
     <p class="code">${code}</p>
-    <div class="row"><button type="button" class="ghost" data-act="copy">Copier le lien</button>${navigator.share ? '<button type="button" class="ghost" data-act="share">Envoyer le lien</button>' : ''}</div>`;
+    <div class="row"><button type="button" class="ghost" data-act="copy">Copier le lien</button>${navigator.share ? '<button type="button" class="ghost" data-act="share">Envoyer le lien</button>' : ''}</div></div>`;
 }
 
 export async function inviteClick(button, code) {
@@ -42,14 +42,16 @@ export function groupLobby(root, session, { home, banner, onName }) {
     <header class="bar"><button type="button" class="back" aria-label="Accueil">‹</button><h1>Grille commune</h1></header>
     <div class="net"></div>
     <section class="lobby group">
-      ${session.isHost ? inviteHTML(session.code) : ''}
+      ${session.isHost ? `<div class="part">${inviteHTML(session.code)}</div>` : ''}
       <div class="roster"><h2></h2><ol></ol></div>
+      <div class="part">
       <div class="mode"><h2>Mode de jeu</h2>
         ${session.isHost ? `<div class="seg" role="radiogroup" aria-label="Mode de jeu">${MODES.map(([id, name]) => `<button type="button" role="radio" data-play="${id}">${name}</button>`).join('')}</div>` : ''}
         <p class="hint" aria-live="polite"></p></div>
       <label class="name">Votre nom<input name="name" maxlength="${NAME_LENGTH}" autocomplete="off" spellcheck="false" placeholder="${esc(`Joueur ${session.me + 1}`)}"></label>
       <p class="hint extras"></p>
       ${session.isHost ? '<button type="button" class="main wide" data-act="start"></button>' : '<p class="hint" role="status">L’hôte lancera la partie quand tout le monde sera là.</p>'}
+      </div>
     </section>`;
   const $ = (s) => root.querySelector(s);
   $('.name input').value = session.players[session.me]?.name ?? '';
