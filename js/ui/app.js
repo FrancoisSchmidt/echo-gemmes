@@ -213,7 +213,7 @@ function home() {
       <section class="block"><h2>À deux téléphones</h2>
         <button type="button" class="ghost wide" data-act="host">Inviter un joueur</button>
       </section>
-      <section class="block"><h2>De 3 à 5 téléphones</h2>
+      <section class="block"><h2>Grille commune, 2 à 5 joueurs</h2>
         <p class="hint">Le jeu cache les gemmes au hasard. Le premier joueur qui les trouve gagne.</p>
         <button type="button" class="ghost wide" data-act="group">Ouvrir un salon</button>
       </section>

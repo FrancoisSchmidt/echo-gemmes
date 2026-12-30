@@ -1,6 +1,6 @@
 # Écho-Gemmes
 
-Jeu de déduction pour téléphone, contre l'IA, à deux ou de 3 à 5 joueurs. Chacun cache ses gemmes dans une mine ; on envoie des ondes, on lit leur point de sortie et leur couleur, et on reconstitue la mine adverse.
+Jeu de déduction pour téléphone, contre l'IA, à deux, ou de 2 à 5 joueurs sur une grille commune. Chacun cache ses gemmes dans une mine ; on envoie des ondes, on lit leur point de sortie et leur couleur, et on reconstitue la mine adverse.
 
 C'est une page web sans compilation ni serveur : HTML, CSS et JavaScript.
 
@@ -28,7 +28,7 @@ Les téléphones communiquent directement (WebRTC), mis en relation par le servi
 
 **Jouer à tour de rôle** ne demande aucune connexion. Chacun cache ses gemmes, puis on se passe le téléphone ; un écran neutre s'affiche entre deux joueurs, et aussi quand on reprend une partie.
 
-## Jouer de 3 à 5
+## Grille commune, 2 à 5 joueurs
 
 Un joueur touche **Ouvrir un salon**, les autres le rejoignent de la même façon, puis il lance la partie. Le jeu tire une mine au hasard et tous la cherchent, chacun son tour.
 

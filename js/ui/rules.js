@@ -64,7 +64,7 @@ export function rulesScreen(root, { home }) {
     <h2>À deux sur un téléphone</h2>
     <p>Les règles sont les mêmes. Après chaque tour, lisez la réponse, complétez vos notes, puis passez le téléphone : un écran neutre cache les deux mines pendant l’échange.</p>
 
-    <h2>De 3 à 5 joueurs</h2>
+    <h2>Grille commune, 2 à 5 joueurs</h2>
     <p>Personne ne cache de gemmes : le jeu tire une seule mine au hasard, et tous la cherchent.</p>
     <ul>
       <li>Chacun joue à son tour : une onde ou une case.</li>

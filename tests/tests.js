@@ -224,6 +224,9 @@ test('À plusieurs : tours, deux essais, départs, fin', () => {
   eq(st([ev(1, 'quit'), wave(0)]), [2, 'play', null], 'départ hors de son tour');
   eq(st([ev(0, 'quit')]), [1, 'play', null], 'départ pendant son tour');
   eq(st([ev(0, 'skip')]), [1, 'play', null]);
+  eq(st([wave(0), wave(1)], 0, 2), [0, 'play', null], 'à deux, chacun son tour');
+  eq(st([sol(0, false), wave(1), sol(0, false), wave(1)], 0, 2), [1, 'play', null], 'à deux, l’autre continue seul');
+  eq(st([sol(0, false), sol(1, false), sol(0, false), sol(1, false)], 0, 2), [null, 'over', 'none']);
   eq(st([ev(0, 'quit'), ev(1, 'quit'), wave(2), sol(2, true)]), [null, 'over', 2], 'dernier présent');
   const all = [0, 1, 2, 0, 1, 2].map((i) => sol(i, false));
   eq(st(all), [null, 'over', 'none'], 'tous éliminés');

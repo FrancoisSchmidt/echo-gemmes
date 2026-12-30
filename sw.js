@@ -1,6 +1,6 @@
 // Mode hors ligne : réseau d'abord (pour toujours avoir la dernière version),
 // copie locale si le réseau manque ou tarde.
-const CACHE = 'echo-gemmes-9';
+const CACHE = 'echo-gemmes-10';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css',
   'js/session.js', 'js/group.js', 'js/local.js',

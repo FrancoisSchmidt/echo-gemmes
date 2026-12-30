@@ -63,11 +63,11 @@ export function gameState(log, first) {
   return { turn, phase, winner: null, reason: null };
 }
 
-/** Propositions fausses permises avant élimination, à 3 joueurs et plus. */
+/** Propositions fausses permises avant élimination, sur une grille commune. */
 export const TRIES = 2;
 
 /**
- * État d'une partie de 3 à 5 joueurs qui cherchent la même mine :
+ * État d'une partie de 2 à 5 joueurs qui cherchent la même mine :
  * { turn, phase, winner, misses, out }. Le journal y connaît deux entrées de plus :
  * « skip » (tour passé d'un joueur déconnecté) et « quit » (départ, à tout moment),
  * ainsi que « hidden » : question d'un autre joueur, dont on ne sait rien en mode normal.

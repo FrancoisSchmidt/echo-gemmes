@@ -2,13 +2,13 @@ import { randomLayout, isLayout } from './engine/board.js';
 import { answer, groupState, validQuestion, validAnswer, TRIES } from './engine/game.js';
 import { Session } from './session.js';
 
-// Partie de 3 à 5 joueurs : une seule mine, tirée au hasard, que tous cherchent.
+// Grille commune, de 2 à 5 joueurs : une seule mine, tirée au hasard, que tous cherchent.
 // Le téléphone de l'hôte la garde et arbitre. À chaque changement, il envoie
 // l'état complet de la partie : une coupure se rattrape donc d'elle-même.
 // Mode normal : chacun ne reçoit que ses propres réponses. Mode Blitz : toutes les
 // réponses sont communes, et chacun peut proposer une solution à tout moment.
 
-export const MIN_PLAYERS = 3;
+export const MIN_PLAYERS = 2;
 export const MAX_PLAYERS = 5;
 export const NAME_LENGTH = 14;
 

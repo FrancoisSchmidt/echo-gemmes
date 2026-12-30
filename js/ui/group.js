@@ -2,7 +2,7 @@ import { TRIES } from '../engine/game.js';
 import { MIN_PLAYERS, MAX_PLAYERS, NAME_LENGTH, cleanName } from '../group.js';
 import { joinLink, isLocalOnly } from '../net/protocol.js';
 
-// Écrans propres aux parties de 3 à 5 joueurs.
+// Écrans propres aux parties à grille commune, de 2 à 5 joueurs.
 
 /** Les noms viennent des autres téléphones : jamais insérés tels quels. */
 export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -39,7 +39,7 @@ const MODES = [
 /** Salon : on y attend les joueurs, l'hôte lance la partie. */
 export function groupLobby(root, session, { home, banner, onName }) {
   root.innerHTML = `
-    <header class="bar"><button type="button" class="back" aria-label="Accueil">‹</button><h1>Partie à ${MIN_PLAYERS}–${MAX_PLAYERS} joueurs</h1></header>
+    <header class="bar"><button type="button" class="back" aria-label="Accueil">‹</button><h1>Grille commune</h1></header>
     <div class="net"></div>
     <section class="lobby group">
       ${session.isHost ? inviteHTML(session.code) : ''}
