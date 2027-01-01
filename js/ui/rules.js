@@ -78,7 +78,7 @@ const rulesHTML = (inGame) => `
       <li>Chacun joue à son tour : une onde ou une case.</li>
       <li>Le premier qui propose la solution exacte gagne aussitôt.</li>
       <li>Une proposition fausse coûte une vie. Sans vie, on est éliminé. L’hôte choisit le nombre de vies dans le salon : 1, 2, 3 ou 5.</li>
-      <li>Les propositions restent secrètes pendant la partie et s’affichent toutes à la fin.</li>
+      <li>Les propositions restent secrètes pendant la partie et s’affichent toutes à la fin. Touchez alors un nom pour voir les notes de ce joueur.</li>
       <li>Si tous les joueurs sont éliminés, personne ne gagne.</li>
     </ul>
     <p>L’hôte choisit le mode dans le salon :</p>

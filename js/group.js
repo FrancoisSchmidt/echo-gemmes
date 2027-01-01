@@ -1,5 +1,5 @@
 import { randomLayout, isLayout } from './engine/board.js';
-import { pieceSet } from './engine/pieces.js';
+import { pieceSet, PIECES, COLS, ROWS, CELLS } from './engine/pieces.js';
 import { answer, groupState, validQuestion, validAnswer, TRIES, TRIES_CHOICES } from './engine/game.js';
 import { Session, readLimit } from './session.js';
 
@@ -14,6 +14,25 @@ export const MAX_PLAYERS = 5;
 export const NAME_LENGTH = 14;
 
 export const cleanName = (name) => String(name ?? '').replace(/[\p{C}\s]+/gu, ' ').trim().slice(0, NAME_LENGTH).trim();
+
+/** Notes reçues d'un autre téléphone : ne garde que ce qui est bien formé ; null sans notes. */
+export function readNotes(ids, raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const int = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
+  const entries = (o) => (o && typeof o === 'object' ? Object.entries(o).slice(0, 400) : []);
+  const gems = entries(raw.gems).filter(([id, p]) => {
+    const shape = ids.includes(id) && p && PIECES[id].orients[p.o];
+    return shape && int(p.x, 0, COLS - shape.w) && int(p.y, 0, ROWS - shape.h);
+  }).map(([id, { o, x, y }]) => [id, { o, x, y }]);
+  const marks = entries(raw.marks).filter(([c, v]) => /^\d+$/.test(c) && c < CELLS && (v === 'x' || v === 'o'));
+  const faces = entries(raw.faces).filter(([key, v]) => {
+    const [, kind, x, y] = /^([dhv]):(\d+),(\d+)$/.exec(key) ?? [];
+    return kind && x <= COLS && y <= ROWS && (kind === 'd' ? v === '/' || v === '\\' : v === 1);
+  });
+  const rays = (Array.isArray(raw.rays) ? raw.rays : []).slice(0, 100).filter((ray) => Array.isArray(ray) && ray.length > 1 && ray.length < 200
+    && ray.every((p) => Array.isArray(p) && p.length === 2 && int(p[0], -1, COLS) && int(p[1], -1, ROWS)));
+  return { gems: Object.fromEntries(gems), marks: Object.fromEntries(marks), rays, faces: Object.fromEntries(faces) };
+}
 
 const SECRET = ['wave', 'cell'];
 const movesOf = (log, i) => log.filter((e) => e.by === i).length;
@@ -32,6 +51,11 @@ class GroupSession extends Session {
   get triesLeft() { return this.tries - this.state.misses[this.me]; }
 
   get out() { return this.state.out[this.me]; }
+
+  get over() { return this.stage === 'playing' && this.state.phase === 'over'; }
+
+  /** Notes d'un joueur, connues une fois la partie finie ; null si elles ne sont pas arrivées. */
+  notesOf(i) { return i === this.me ? this.notes : this.players[i].notes ?? null; }
 
   /** Le joueur `i` peut-il jouer `q` maintenant ? */
   allows(i, q) {
@@ -64,17 +88,17 @@ export class GroupHost extends GroupSession {
 
   resume() { this.publish(); }
 
-  /** Ce qu'un invité a le droit de savoir : la mine seulement une fois la partie finie. */
+  /** Ce qu'un invité a le droit de savoir : mine, réponses et notes des autres une fois la partie finie. */
   view(i) {
-    const over = this.stage === 'playing' && this.state.phase === 'over';
+    const { over } = this;
     return {
       mode: 'group', g: this.gameNo, me: i, stage: this.stage, first: this.first, ext: this.ext, blitz: this.blitz,
       tries: this.tries, limit: this.limit, left: this.timeLeft,
       log: this.log.map((e) => {
-        if (!this.blitz && e.by !== i && SECRET.includes(e.q.t)) return { by: e.by, q: { t: 'hidden' }, a: {} };
+        if (!over && !this.blitz && e.by !== i && SECRET.includes(e.q.t)) return { by: e.by, q: { t: 'hidden' }, a: {} };
         return e.q.t === 'solve' && !over ? { ...e, q: { t: 'solve' } } : e;
       }),
-      players: this.players.map(({ name, on, score }) => ({ name, on, score })), theirs: over ? this.theirs : null,
+      players: this.players.map(({ name, on, score }, j) => ({ name, on, score, ...(over ? { notes: this.notesOf(j) } : {}) })), theirs: over ? this.theirs : null,
     };
   }
 
@@ -109,6 +133,10 @@ export class GroupHost extends GroupSession {
     const i = this.index(token);
     if (i < 0) return;
     if (m.t === 'name') this.rename(cleanName(m.name), i);
+    if (m.t === 'notes' && m.g === this.gameNo && this.stage === 'playing') {
+      this.players[i].notes = readNotes(this.ids, m.notes);
+      if (this.over) this.publish();
+    }
     if (m.t === 'ask' && m.g === this.gameNo && m.n === movesOf(this.log, i) && validQuestion(m.q, this.ids)) this.play(i, m.q);
   }
 
@@ -156,6 +184,7 @@ export class GroupHost extends GroupSession {
   start() {
     if (!this.canStart) return;
     this.players = this.players.filter((p) => p.on);
+    for (const p of this.players) delete p.notes;
     this.gameNo++;
     this.reset(Math.floor(Math.random() * this.players.length));
     this.theirs = randomLayout(this.ids);
@@ -227,20 +256,32 @@ export class GroupGuest extends GroupSession {
     // Garde les entrées déjà connues : l'écran s'y réfère.
     const old = this.log;
     this.log = log.map((e, i) => (JSON.stringify(old[i]) === JSON.stringify(e) ? old[i] : e));
-    this.players = players.map((p) => ({ name: cleanName(p?.name), on: p?.on === true, score: Number.isInteger(p?.score) ? p.score : 0 }));
+    this.players = players.map((p) => ({
+      name: cleanName(p?.name), on: p?.on === true, score: Number.isInteger(p?.score) ? p.score : 0, notes: readNotes(ids, p?.notes),
+    }));
     Object.assign(this, { ext, blitz, tries, limit: readLimit(m.limit), gameNo: m.g, me: m.me, first: m.first, stage: m.stage });
     this.theirs = isLayout(m.theirs, this.ids) ? m.theirs : null;
     if (this.pending && !this.allows(this.me, this.pending)) this.pending = null;
     this.clock = Number.isFinite(m.left) ? { end: Date.now() + m.left } : null;
     this.changed();
+    if (this.over && this.notesSent !== this.gameNo) this.sendNotes();
     return true;
+  }
+
+  /** Nos notes ne partent qu'à la fin de la partie, ou quand on la quitte. */
+  sendNotes() {
+    this.notesSent = this.gameNo;
+    this.room.send({ t: 'notes', g: this.gameNo, notes: this.notes });
   }
 
   /** Le temps est celui de l'hôte, reçu avec l'état de la partie. */
   syncClock() {}
 
   /** Après une reconnexion : la question en attente a pu se perdre. */
-  resume() { if (this.pending) this.sendAsk(); }
+  resume() {
+    if (this.pending) this.sendAsk();
+    if (this.over) this.sendNotes();
+  }
 
   /** `n` compte nos propres coups : renvoyer une demande déjà traitée est sans effet. */
   sendAsk() { this.room.send({ t: 'ask', g: this.gameNo, n: movesOf(this.log, this.me), q: this.pending }); }
@@ -255,6 +296,7 @@ export class GroupGuest extends GroupSession {
   rename(name) { this.room.send({ t: 'name', name }); }
 
   leave() {
+    if (this.stage === 'playing') this.sendNotes();
     this.room.send({ t: 'bye' });
     super.leave();
     this.room.close();

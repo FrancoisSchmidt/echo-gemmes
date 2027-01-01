@@ -1,4 +1,4 @@
-import { GroupHost } from '../js/group.js';
+import { GroupHost, readNotes } from '../js/group.js';
 import { PIECES, pieceSet, BASE_SET, RED, BLUE, YELLOW, WHITE, CELLS } from '../js/engine/pieces.js';
 import { checkLayout, randomLayout, buildGrid, sameLayout, isLayout, cellName } from '../js/engine/board.js';
 import { sendWave, PORTS, portName, askCell } from '../js/engine/wave.js';
@@ -272,6 +272,7 @@ test('Arbitre : réponses privées en normal, communes en Blitz', () => {
     eq(sent.b.log[0].q.t, blitz ? 'wave' : 'hidden');
     eq(JSON.stringify(sent.b).includes('exit'), blitz, 'réponse transmise ?');
     eq(sent.b.theirs, null, 'mine jamais envoyée en cours de partie');
+    eq(JSON.stringify(sent.b).includes('notes'), false, 'ni les notes');
     host.receive('b', { t: 'ask', g: host.gameNo, n: 0, q: wave });
     eq(sent.b.log[1].q.t, 'wave', 'on reçoit toujours ses réponses');
     // Tour de c : b propose, et sa demande arrive deux fois.
@@ -284,6 +285,10 @@ test('Arbitre : réponses privées en normal, communes en Blitz', () => {
     if (blitz) {
       host.receive('b', { ...ask, n: 2, q: { t: 'solve', layout: structuredClone(host.theirs) } });
       eq([host.state.winner, sent.c.theirs !== null], [1, true]);
+      const gems = { red: { o: 0, x: 2, y: 3 } };
+      host.receive('b', { t: 'notes', g: host.gameNo, notes: { gems: { ...gems, yellow: { o: 9, x: 0, y: 0 }, '<b>': {} }, marks: { 5: 'x', '<i>': 'x', 99: 'o' }, rays: [[[-1, 0], [0, 0]], [['<', 0], [1, 1]]], faces: { 'd:1,2': '/', 'd:1,3': '"' } } });
+      eq(sent.c.players[1].notes, { gems, marks: { 5: 'x' }, rays: [[[-1, 0], [0, 0]]], faces: { 'd:1,2': '/' } }, 'notes transmises à la fin, nettoyées');
+      eq(readNotes(BASE_SET, 'x'), null);
       eq(sent.c.log.filter((e) => e.q.layout).length, 2, 'propositions révélées à la fin');
     }
   }

@@ -123,13 +123,18 @@ export function groupLobby(root, session, { home, banner, onName, onRules }) {
   return update;
 }
 
-/** Bandeau des joueurs : à qui le tour, essais restants, absents. */
-export function playersBar(session) {
+const HEART = '<svg viewBox="0 0 20 18" aria-hidden="true"><path d="M10 16.5C4 12 1.5 9 1.5 5.9A4.2 4.2 0 0 1 10 4.2a4.2 4.2 0 0 1 8.5 1.7C18.5 9 16 12 10 16.5z"/></svg>';
+const hearts = (left, total) => `<span class="hearts" role="img" aria-label="${left} vie${left > 1 ? 's' : ''} sur ${total}">${Array.from({ length: total }, (_, i) => (i < left ? HEART : HEART.replace('<svg', '<svg class="lost"'))).join('')}</span>`;
+
+/** Bandeau des joueurs : à qui le tour, vies, absents. En fin de partie, `seat` choisit les notes affichées. */
+export function playersBar(session, seat) {
   const { turn, misses, out, winner } = session.state;
   return session.players.map((p, i) => {
     const note = winner === i ? 'gagnant' : out[i] ? (misses[i] >= session.tries ? 'éliminé' : 'parti')
-      : !p.on ? 'déconnecté' : misses[i] ? (session.tries - misses[i] > 1 ? `${session.tries - misses[i]} vies` : 'dernière vie') : '';
-    return `<li class="${turn === i ? 'turn' : ''} ${out[i] ? 'out' : ''} ${p.on ? '' : 'off'}"${turn === i ? ' aria-current="true"' : ''}><b>${playerName(session, i)}${i === session.me ? ' (vous)' : ''}</b>${note ? `<span>${note}</span>` : ''}</li>`;
+      : !p.on ? 'déconnecté' : '';
+    const inner = `<b>${playerName(session, i)}${i === session.me ? ' (vous)' : ''}</b>${hearts(Math.max(0, session.tries - misses[i]), session.tries)}${note ? `<span>${note}</span>` : ''}`;
+    if (winner !== null) return `<li class="${p.on ? '' : 'off'}"><button type="button" data-seat="${i}" class="${i === seat ? 'on' : ''}" aria-pressed="${i === seat}">${inner}</button></li>`;
+    return `<li class="${turn === i ? 'turn' : ''} ${out[i] ? 'out' : ''} ${p.on ? '' : 'off'}"${turn === i ? ' aria-current="true"' : ''}>${inner}</li>`;
   }).join('');
 }
 

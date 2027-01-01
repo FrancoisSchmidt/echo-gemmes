@@ -43,6 +43,33 @@ export function faceEnds(key, value) {
   return value === '/' ? [[x, y + 1], [x + 1, y]] : [[x, y], [x + 1, y + 1]];
 }
 
+/** Distance du point (ux, uy) au segment [a, b], en cases. */
+function distance([ux, uy], [ax, ay], [bx, by]) {
+  const len = (bx - ax) ** 2 + (by - ay) ** 2;
+  const t = len ? Math.max(0, Math.min(1, ((ux - ax) * (bx - ax) + (uy - ay) * (by - ay)) / len)) : 0;
+  return Math.hypot(ux - ax - t * (bx - ax), uy - ay - t * (by - ay));
+}
+
+/** Efface la note visée : le trait le plus proche, sinon la marque de la case. Faux s'il n'y a rien. */
+export function eraseNote({ rays, faces, marks }, at) {
+  let best = { d: 0.25 };
+  rays.forEach((ray, i) => {
+    for (let n = 1; n < ray.length; n++) {
+      const d = distance(at, ...[ray[n - 1], ray[n]].map(([x, y]) => [x + 0.5, y + 0.5]));
+      if (d < best.d) best = { d, drop: () => rays.splice(i, 1) };
+    }
+  });
+  for (const [key, v] of Object.entries(faces)) {
+    const d = distance(at, ...faceEnds(key, v));
+    if (d < best.d) best = { d, drop: () => delete faces[key] };
+  }
+  const [x, y] = at.map(Math.floor);
+  const cell = y * COLS + x;
+  if (!best.drop && x >= 0 && y >= 0 && x < COLS && y < ROWS && marks[cell]) best.drop = () => delete marks[cell];
+  best.drop?.();
+  return Boolean(best.drop);
+}
+
 /** Outil Arête : un appui pose, change ou efface ; un trait en pose plusieurs. */
 export class FacePen {
   constructor({ board, units, faces, active, onChange }) {

@@ -8,6 +8,9 @@ const REASONS = {
   touch: 'Deux gemmes sont collées par un côté. Seuls les coins peuvent se toucher.',
   hidden: 'Une gemme n’est visible depuis aucun bord.',
 };
+/** Vrai avec une souris : on peut alors parler du clic droit. */
+export const hasMouse = () => window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+
 export const reasonText = (check) => {
   for (const k of ['outside', 'overlap', 'touch', 'hidden']) if (check.reasons.has(k)) return REASONS[k];
   return '';
@@ -18,10 +21,12 @@ export const reasonText = (check) => {
  * Sert à poser sa mine comme à noter ses hypothèses.
  */
 export class GemEditor {
-  constructor({ board, tray, tools, ids, layout, onChange, decor = () => ({}), onPoint = () => {}, onTap = () => {}, canEdit = () => true }) {
-    Object.assign(this, { board, tray, tools, ids, layout, onChange, decor, onPoint, onTap, canEdit });
+  constructor({ board, tray, tools, ids, layout, onChange, decor = () => ({}), onPoint = () => {}, onTap = () => {}, onErase = () => false, canEdit = () => true }) {
+    Object.assign(this, { board, tray, tools, ids, layout, onChange, decor, onPoint, onTap, onErase, canEdit });
     this.selected = null;
     this.drag = null;
+    board.addEventListener('pointerdown', (e) => this.erase(e), true); // avant les outils de dessin
+    board.addEventListener('contextmenu', (e) => e.preventDefault());
     board.addEventListener('pointerdown', (e) => this.down(e));
     tray.addEventListener('pointerdown', (e) => this.downTray(e));
     tools.addEventListener('click', (e) => {
@@ -41,6 +46,20 @@ export class GemEditor {
     const y = Math.floor(uy);
     return Object.keys(this.layout).reverse()
       .find((id) => cellsOf(id, this.layout[id]).some((c) => c.x === x && c.y === y));
+  }
+
+  /** Clic droit : efface ce qui est visé. `onErase` traite ce qui est dessiné par-dessus les gemmes. */
+  erase(e) {
+    if (e.button !== 2 || e.pointerType !== 'mouse' || this.drag || !this.canEdit()) return;
+    e.preventDefault();
+    const at = this.units(e);
+    if (!this.onErase(at)) {
+      const id = this.gemAt(...at);
+      if (!id) return;
+      delete this.layout[id];
+      if (this.selected === id) this.selected = null;
+    }
+    this.changed();
   }
 
   down(e) {
