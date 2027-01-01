@@ -1,4 +1,4 @@
-import { AiSession, NetSession, loadSave, clearSave } from '../session.js';
+import { AiSession, NetSession, loadSave, clearSave, readLimit, LIMIT } from '../session.js';
 import { LocalSession } from '../local.js';
 import { GroupHost, GroupGuest } from '../group.js';
 import { Room } from '../net/room.js';
@@ -6,7 +6,8 @@ import { GroupRoom } from '../net/group-room.js';
 import { newCode, newToken, readCode, codeFromLink, CODE_LENGTH } from '../net/protocol.js';
 import { placementScreen, playScreen, netText, netBanner } from './play.js';
 import { localSetup, curtainScreen } from './local.js';
-import { groupLobby, inviteHTML, inviteClick } from './group.js';
+import { TRIES } from '../engine/game.js';
+import { groupLobby, inviteHTML, inviteClick, limitSeg } from './group.js';
 import { rulesScreen } from './rules.js';
 import { gemSVG } from './board-view.js';
 import { ask } from './dialog.js';
@@ -14,7 +15,7 @@ import { follow, keepAwake, stopFollowing } from './alerts.js';
 
 const root = document.getElementById('app');
 const PREFS = 'echo-gemmes.options';
-const prefs = { level: 'medium', clear: false, black: false, name: '', names: ['', ''], ...JSON.parse(localStorage.getItem(PREFS) ?? '{}') };
+const prefs = { level: 'medium', clear: false, black: false, name: '', names: ['', ''], limit: LIMIT, tries: TRIES, ...JSON.parse(localStorage.getItem(PREFS) ?? '{}') };
 const savePrefs = () => localStorage.setItem(PREFS, JSON.stringify(prefs));
 
 let session = null;
@@ -40,7 +41,7 @@ function openSession() {
       shown = key;
       screen(stage);
       const show = { playing: playScreen, lobby: groupLobby, curtain: curtainScreen, placing: placementScreen }[stage];
-      refresh = show(root, session, { home: quit, banner: netBanner, onName: (name) => { prefs.name = name; savePrefs(); } });
+      refresh = show(root, session, { home: quit, banner: netBanner, onName: (name) => { prefs.name = name; savePrefs(); }, onRules: (rules) => { Object.assign(prefs, rules); savePrefs(); } });
     } else refresh();
     follow(session);
   };
@@ -66,13 +67,13 @@ async function quit() {
 }
 
 function startAi(saved) {
-  session = new AiSession(saved ?? { level: prefs.level, ext: { clear: prefs.clear, black: prefs.black } });
+  session = new AiSession(saved ?? { level: prefs.level, limit: prefs.limit, ext: { clear: prefs.clear, black: prefs.black } });
   openSession();
   session.resume();
 }
 
 function startLocal(saved, names) {
-  session = new LocalSession(saved ?? { names, ext: { clear: prefs.clear, black: prefs.black } });
+  session = new LocalSession(saved ?? { names, limit: prefs.limit, ext: { clear: prefs.clear, black: prefs.black } });
   openSession();
   session.resume();
 }
@@ -84,7 +85,7 @@ function host(saved) {
   const token = saved?.token ?? newToken();
   room = new Room({ role: 'host', code, token });
   if (saved?.guest) room.guest = saved.guest;
-  session = new NetSession(saved ?? { me: 0, code, token, first: Math.random() < 0.5 ? 0 : 1, ext: { clear: prefs.clear, black: prefs.black } }, room);
+  session = new NetSession(saved ?? { me: 0, code, token, first: Math.random() < 0.5 ? 0 : 1, limit: prefs.limit, ext: { clear: prefs.clear, black: prefs.black } }, room);
   const mine = session;
   room.onopen = (hello) => {
     if (session !== mine) return;
@@ -96,7 +97,7 @@ function host(saved) {
       mine.gameNo++;
       mine.reset(mine.first);
     }
-    mine.send('welcome', { ext: mine.ext, first: mine.first });
+    mine.send('welcome', { ext: mine.ext, first: mine.first, limit: mine.limit });
     if (mine.onchange === lobby.refresh) openSession();
     mine.changed();
     mine.resume();
@@ -109,7 +110,7 @@ function hostGroup(saved) {
   const code = saved?.code ?? newCode();
   const token = saved?.token ?? newToken();
   room = new GroupRoom({ code, token });
-  session = new GroupHost(saved ?? { code, token, ext: { clear: prefs.clear, black: prefs.black }, players: [{ name: prefs.name, token, score: 0 }] }, room);
+  session = new GroupHost(saved ?? { code, token, limit: prefs.limit, tries: prefs.tries, ext: { clear: prefs.clear, black: prefs.black }, players: [{ name: prefs.name, token, score: 0 }] }, room);
   openSession();
   session.resume();
 }
@@ -171,11 +172,12 @@ function join(code, saved) {
     if (session?.mode === 'group' || !Number.isInteger(m.g) || (m.first !== 0 && m.first !== 1)) return;
     const ext = { clear: m.ext?.clear === true, black: m.ext?.black === true };
     if (!session) {
-      session = new NetSession({ me: 1, code, token, gameNo: m.g, first: m.first, ext }, room);
+      session = new NetSession({ me: 1, code, token, gameNo: m.g, first: m.first, limit: readLimit(m.limit), ext }, room);
       openSession();
       session.changed();
     } else if (session.gameNo !== m.g) {
       session.ext = ext;
+      session.limit = readLimit(m.limit);
       session.restart(m.g, m.first);
     }
     session.resume();
@@ -206,6 +208,7 @@ function home() {
       <fieldset><legend>Gemmes en option</legend>
         <label class="check"><input type="checkbox" name="clear" ${prefs.clear ? 'checked' : ''}><span>Cristal<small>dévie sans colorer</small></span></label>
         <label class="check"><input type="checkbox" name="black" ${prefs.black ? 'checked' : ''}><span>Obsidienne<small>absorbe l’onde</small></span></label>
+        <div class="limit"><h2>Temps par coup</h2>${limitSeg(prefs.limit)}</div>
       </fieldset>
       <section class="block"><h2>Contre l’IA</h2>
         <div class="seg" role="radiogroup" aria-label="Niveau">${[['easy', 'Facile'], ['medium', 'Moyen'], ['hard', 'Difficile']]
@@ -239,6 +242,12 @@ function home() {
         x.classList.toggle('on', x === b);
         x.setAttribute('aria-checked', x === b);
       }
+    }
+    if (b.dataset.limit) {
+      prefs.limit = Number(b.dataset.limit);
+      savePrefs();
+      b.parentElement.outerHTML = limitSeg(prefs.limit);
+      root.querySelector('.limit .on').focus();
     }
     const { act } = b.dataset;
     if (act === 'resume') resume(loadSave());
@@ -292,6 +301,7 @@ async function openLink() {
 }
 
 window.addEventListener('hashchange', openLink);
+document.addEventListener('visibilitychange', () => session?.away(document.hidden));
 home();
 openLink();
 

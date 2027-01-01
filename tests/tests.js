@@ -205,6 +205,8 @@ test('Fins de partie', () => {
   eq(gameState([sol(0, true), sol(1, false)], 0).winner, 0);
   eq(gameState([sol(0, true), { by: 1, q: { t: 'pass' }, a: {} }], 0).winner, 0);
   eq(canPlay(gameState([], 0), 0, { t: 'pass' }), false);
+  eq(gameState([{ by: 0, q: { t: 'skip' }, a: {} }], 0).turn, 1, 'temps écoulé : le tour passe');
+  eq(canPlay(last, 1, { t: 'skip' }), false, 'pas au dernier tour');
 });
 
 test('À plusieurs : tours, deux essais, départs, fin', () => {
@@ -230,6 +232,8 @@ test('À plusieurs : tours, deux essais, départs, fin', () => {
   eq(st([ev(0, 'quit'), ev(1, 'quit'), wave(2), sol(2, true)]), [null, 'over', 2], 'dernier présent');
   const all = [0, 1, 2, 0, 1, 2].map((i) => sol(i, false));
   eq(st(all), [null, 'over', 'none'], 'tous éliminés');
+  eq(groupState([sol(0, false)], 0, 2, false, 1).out, [true, false], 'une seule vie');
+  eq(groupState([0, 1, 0, 1].map((i) => sol(i, false)), 0, 2, false, 3).out, [false, false], 'trois vies');
   let bad = 0;
   for (const log of [[wave(1)], [sol(0, true), wave(1)], [ev(1, 'quit'), ev(1, 'quit')]]) try { groupState(log, 0, 3); } catch { bad++; }
   eq(bad, 3, 'journaux incohérents refusés');
@@ -276,9 +280,11 @@ test('Arbitre : réponses privées en normal, communes en Blitz', () => {
     host.receive('b', ask);
     eq(host.state.misses, [0, blitz ? 1 : 0, 0], 'comptée une fois en Blitz, refusée en normal');
     eq(host.state.turn, 2);
+    eq([JSON.stringify(sent.b), JSON.stringify(sent.c)].some((m) => m.includes('layout')), false, 'proposition secrète en cours de partie');
     if (blitz) {
       host.receive('b', { ...ask, n: 2, q: { t: 'solve', layout: structuredClone(host.theirs) } });
       eq([host.state.winner, sent.c.theirs !== null], [1, true]);
+      eq(sent.c.log.filter((e) => e.q.layout).length, 2, 'propositions révélées à la fin');
     }
   }
 });

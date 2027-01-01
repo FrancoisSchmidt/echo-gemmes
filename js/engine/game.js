@@ -4,9 +4,9 @@ import { CELLS } from './pieces.js';
 import { WAVE, GEM_COLOR } from './colors.js';
 
 // Une partie est entièrement décrite par son journal : [{ by, q, a }].
-//   q : { t:'wave', p } | { t:'cell', c } | { t:'solve', layout } | { t:'pass' }
+//   q : { t:'wave', p } | { t:'cell', c } | { t:'solve', layout } | { t:'skip' } | { t:'pass' }
 //   a : { exit, mask } | { absorbed } | { gem } | { ok } | {}
-// « pass » n'existe que pour renoncer au dernier tour.
+// « skip » : temps écoulé, le tour passe. « pass » n'existe que pour renoncer au dernier tour.
 
 /** Réponse du joueur dont la mine est `layout`. */
 export function answer(layout, q) {
@@ -22,7 +22,7 @@ export function validQuestion(q, ids) {
   if (q.t === 'wave') return Number.isInteger(q.p) && q.p >= 0 && q.p < PORTS;
   if (q.t === 'cell') return Number.isInteger(q.c) && q.c >= 0 && q.c < CELLS;
   if (q.t === 'solve') return isLayout(q.layout, ids);
-  return q.t === 'pass';
+  return q.t === 'pass' || q.t === 'skip';
 }
 
 export function validAnswer(q, a) {
@@ -63,38 +63,42 @@ export function gameState(log, first) {
   return { turn, phase, winner: null, reason: null };
 }
 
-/** Propositions fausses permises avant élimination, sur une grille commune. */
+/** Vies sur une grille commune : une proposition fausse en coûte une. */
 export const TRIES = 2;
+export const TRIES_CHOICES = [1, 2, 3, 5];
 
 /**
  * État d'une partie de 2 à 5 joueurs qui cherchent la même mine :
- * { turn, phase, winner, misses, out }. Le journal y connaît deux entrées de plus :
- * « skip » (tour passé d'un joueur déconnecté) et « quit » (départ, à tout moment),
+ * { turn, phase, winner, misses, out, turns }. Le journal y connaît deux entrées de plus :
+ * « skip » (temps écoulé, ou joueur déconnecté) et « quit » (départ, à tout moment),
  * ainsi que « hidden » : question d'un autre joueur, dont on ne sait rien en mode normal.
  * En mode Blitz, on propose à tout moment et une erreur ne consomme pas le tour.
+ *   tries : vies de chacun ; turns : nombre de tours terminés
  *   winner : rang du gagnant, ou 'none' si tous sont éliminés
  */
-export function groupState(log, first, count, blitz = false) {
+export function groupState(log, first, count, blitz = false, tries = TRIES) {
   const misses = Array(count).fill(0);
   const out = Array(count).fill(false);
   let turn = first;
+  let turns = 0;
   let winner = null;
   for (const { by, q, a } of log) {
     if (winner !== null || out[by] || (q.t !== 'quit' && by !== turn && !(blitz && q.t === 'solve'))) throw new Error('journal incohérent');
     if (q.t === 'quit') out[by] = true;
     if (q.t === 'solve') {
       if (a.ok) { winner = by; continue; }
-      out[by] = ++misses[by] >= TRIES;
+      out[by] = ++misses[by] >= tries;
       if (blitz && !out[by]) continue;
     }
     if (by !== turn) continue;
     let next = null;
     for (let i = 1; i <= count && next === null; i++) if (!out[(by + i) % count]) next = (by + i) % count;
     turn = next;
+    turns++;
     if (next === null) winner = 'none';
   }
   const over = winner !== null;
-  return { turn: over ? null : turn, phase: over ? 'over' : 'play', winner, reason: null, misses, out };
+  return { turn: over ? null : turn, phase: over ? 'over' : 'play', winner, reason: null, misses, out, turns };
 }
 
 /** L'action est-elle permise maintenant ? */

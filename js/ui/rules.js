@@ -66,6 +66,9 @@ const rulesHTML = (inGame) => `
       <li>Si celui qui a commencé trouve en premier, l’autre a un dernier tour pour proposer. S’il trouve aussi, il y a égalité et on rejoue.</li>
     </ul>
 
+    <h2>Temps par coup</h2>
+    <p>Chaque coup est limité à 30 secondes, sauf réglage différent à l’accueil ou dans le salon. Le temps écoulé, le tour passe au joueur suivant. Le dernier tour, lui, n’est jamais chronométré. En Blitz, on peut toujours proposer hors de son tour.</p>
+
     <h2>À deux sur un téléphone</h2>
     <p>Les règles sont les mêmes. Après chaque tour, lisez la réponse, complétez vos notes, puis passez le téléphone : un écran neutre cache les deux mines pendant l’échange.</p>
 
@@ -74,8 +77,9 @@ const rulesHTML = (inGame) => `
     <ul>
       <li>Chacun joue à son tour : une onde ou une case.</li>
       <li>Le premier qui propose la solution exacte gagne aussitôt.</li>
-      <li>Une proposition fausse n’élimine pas. La deuxième, si. Les autres ne voient pas ce qui a été proposé.</li>
-      <li>Si tous les joueurs se trompent deux fois, personne ne gagne.</li>
+      <li>Une proposition fausse coûte une vie. Sans vie, on est éliminé. L’hôte choisit le nombre de vies dans le salon : 1, 2, 3 ou 5.</li>
+      <li>Les propositions restent secrètes pendant la partie et s’affichent toutes à la fin.</li>
+      <li>Si tous les joueurs sont éliminés, personne ne gagne.</li>
     </ul>
     <p>L’hôte choisit le mode dans le salon :</p>
     <ul>

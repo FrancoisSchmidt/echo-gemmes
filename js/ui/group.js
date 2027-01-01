@@ -1,6 +1,9 @@
-import { TRIES } from '../engine/game.js';
+import { TRIES_CHOICES } from '../engine/game.js';
 import { MIN_PLAYERS, MAX_PLAYERS, NAME_LENGTH, cleanName } from '../group.js';
 import { joinLink, isLocalOnly } from '../net/protocol.js';
+
+import { LIMITS } from '../session.js';
+import { boardSVG } from './board-view.js';
 
 // Écrans propres aux parties à grille commune, de 2 à 5 joueurs.
 
@@ -31,26 +34,35 @@ export async function inviteClick(button, code) {
   if (button?.dataset.act === 'share') navigator.share({ title: 'Écho-Gemmes', text: `Rejoins ma partie (code ${code})`, url: link }).catch(() => {});
 }
 
+export const limitName = (s) => (!s ? 'Sans' : s < 60 ? `${s} s` : `${s / 60} min`);
+/** Choix du temps par coup, à l'accueil et dans le salon. */
+export const limitSeg = (limit) => `<div class="seg" role="radiogroup" aria-label="Temps par coup">${LIMITS.map((v) => `<button type="button" role="radio" data-limit="${v}" aria-checked="${v === limit}" class="${v === limit ? 'on' : ''}">${limitName(v)}</button>`).join('')}</div>`;
+export const lives = (n) => (n > 1 ? `${n} vies` : 'une vie');
+
 const MODES = [
   ['normal', 'Normal', 'Chacun ne voit que ses propres réponses. On propose une solution à son tour.'],
   ['blitz', 'Blitz', 'Tout le monde voit toutes les réponses. Chacun peut proposer une solution à tout moment.'],
 ];
 
 /** Salon : on y attend les joueurs, l'hôte lance la partie. */
-export function groupLobby(root, session, { home, banner, onName }) {
+export function groupLobby(root, session, { home, banner, onName, onRules }) {
   root.innerHTML = `
     <header class="bar"><button type="button" class="back" aria-label="Accueil">‹</button><h1>Grille commune</h1></header>
     <div class="net"></div>
     <section class="lobby group">
       ${session.isHost ? `<div class="part">${inviteHTML(session.code)}</div>` : ''}
+      <div class="part">
       <div class="roster"><h2></h2><ol></ol></div>
+      <label class="name">Votre nom<input name="name" maxlength="${NAME_LENGTH}" autocomplete="off" spellcheck="false" placeholder="${esc(`Joueur ${session.me + 1}`)}"></label>
+      ${session.isHost ? '<button type="button" class="main wide last" data-act="start"></button>' : '<p class="hint last" role="status">L’hôte lancera la partie quand tout le monde sera là.</p>'}
+      </div>
       <div class="part">
       <div class="mode"><h2>Mode de jeu</h2>
         ${session.isHost ? `<div class="seg" role="radiogroup" aria-label="Mode de jeu">${MODES.map(([id, name]) => `<button type="button" role="radio" data-play="${id}">${name}</button>`).join('')}</div>` : ''}
         <p class="hint" aria-live="polite"></p></div>
-      <label class="name">Votre nom<input name="name" maxlength="${NAME_LENGTH}" autocomplete="off" spellcheck="false" placeholder="${esc(`Joueur ${session.me + 1}`)}"></label>
+      ${session.isHost ? `<div class="mode"><h2>Vies par joueur</h2><div class="seg" role="radiogroup" aria-label="Vies par joueur">${TRIES_CHOICES.map((n) => `<button type="button" role="radio" data-tries="${n}">${n}</button>`).join('')}</div></div>
+      <div class="mode"><h2>Temps par coup</h2>${limitSeg(session.limit)}</div>` : '<p class="hint setup"></p>'}
       <p class="hint extras"></p>
-      ${session.isHost ? '<button type="button" class="main wide" data-act="start"></button>' : '<p class="hint" role="status">L’hôte lancera la partie quand tout le monde sera là.</p>'}
       </div>
     </section>`;
   const $ = (s) => root.querySelector(s);
@@ -67,6 +79,13 @@ export function groupLobby(root, session, { home, banner, onName }) {
       b.classList.toggle('on', b.dataset.play === id);
       b.setAttribute('aria-checked', b.dataset.play === id);
     }
+    for (const [key, value] of [['tries', session.tries], ['limit', session.limit]]) {
+      for (const b of root.querySelectorAll(`[data-${key}]`)) {
+        b.classList.toggle('on', Number(b.dataset[key]) === value);
+        b.setAttribute('aria-checked', Number(b.dataset[key]) === value);
+      }
+    }
+    if (!session.isHost) $('.setup').textContent = `${session.tries > 1 ? `${session.tries} vies` : '1 vie'} par joueur, ${session.limit ? `${limitName(session.limit)} par coup` : 'sans limite de temps'}.`;
     $('.mode .hint').textContent = session.isHost ? text : `${name} : ${text[0].toLowerCase()}${text.slice(1)}`;
     const extras = [session.ext.clear && 'Cristal', session.ext.black && 'Obsidienne'].filter(Boolean);
     $('.extras').textContent = extras.length ? `Gemmes en option : ${extras.join(' et ')}.` : '';
@@ -89,6 +108,13 @@ export function groupLobby(root, session, { home, banner, onName }) {
     if (e.target.closest('.back')) { home(); return; }
     const play = e.target.closest('[data-play]')?.dataset.play;
     if (play) { session.setBlitz(play === 'blitz'); return; }
+    const set = e.target.closest('[data-tries], [data-limit]');
+    if (set) {
+      const rules = set.dataset.tries ? { tries: Number(set.dataset.tries) } : { limit: Number(set.dataset.limit) };
+      onRules(rules);
+      session.setRules(rules);
+      return;
+    }
     const b = e.target.closest('[data-act]');
     if (b?.dataset.act === 'start') session.start();
     else inviteClick(b, session.code);
@@ -101,8 +127,8 @@ export function groupLobby(root, session, { home, banner, onName }) {
 export function playersBar(session) {
   const { turn, misses, out, winner } = session.state;
   return session.players.map((p, i) => {
-    const note = winner === i ? 'gagnant' : out[i] ? (misses[i] >= TRIES ? 'éliminé' : 'parti')
-      : !p.on ? 'déconnecté' : misses[i] ? 'dernier essai' : '';
+    const note = winner === i ? 'gagnant' : out[i] ? (misses[i] >= session.tries ? 'éliminé' : 'parti')
+      : !p.on ? 'déconnecté' : misses[i] ? (session.tries - misses[i] > 1 ? `${session.tries - misses[i]} vies` : 'dernière vie') : '';
     return `<li class="${turn === i ? 'turn' : ''} ${out[i] ? 'out' : ''} ${p.on ? '' : 'off'}"${turn === i ? ' aria-current="true"' : ''}><b>${playerName(session, i)}${i === session.me ? ' (vous)' : ''}</b>${note ? `<span>${note}</span>` : ''}</li>`;
   }).join('');
 }
@@ -117,9 +143,31 @@ export function groupResult(session) {
   const { winner } = session.state;
   const kind = winner === session.me ? 'win' : 'lose';
   const title = winner === 'none' ? 'Personne ne gagne' : kind === 'win' ? 'Gagné !' : `${playerName(session, winner)} gagne`;
-  const text = winner === 'none' ? 'Tous les joueurs ont épuisé leurs deux propositions.'
+  const text = winner === 'none' ? 'Plus aucun joueur n’est en course.'
     : kind === 'win' ? 'Vous avez localisé toutes les gemmes en premier.' : 'Toutes les gemmes ont été localisées.';
   return `<div class="card ${kind}"><h2>${title}</h2><p>${text}</p>${session.isHost ? '' : '<p class="fine">L’hôte peut ouvrir une nouvelle manche.</p>'}
     <div class="row"><button type="button" class="ghost" data-act="home">Accueil</button>
     ${session.isHost ? '<button type="button" class="main" data-act="again">Nouvelle manche</button>' : ''}</div></div>`;
+}
+
+/** Gemmes exactement à leur place. */
+export const wellPlaced = (ids, gems, mine) => ids.filter((id) => gems[id] && ['o', 'x', 'y'].every((k) => gems[id][k] === mine[id][k]));
+
+/** Fin de partie : toutes les propositions, joueur par joueur, le gagnant d'abord. */
+export function proposalsHTML(session) {
+  const { ids, theirs, log, players } = session;
+  const { winner } = session.state;
+  if (!theirs) return '';
+  const order = players.map((_, i) => i).sort((a, b) => (b === winner) - (a === winner));
+  return `<h2 class="log-title">Propositions de chacun</h2>
+    <p class="hint">En pointillés rouges : les gemmes mal placées.</p>
+    ${order.map((by) => {
+    const list = log.filter((e) => e.by === by && e.q.t === 'solve' && e.q.layout);
+    const boards = list.map(({ q: { layout }, a }, n) => {
+      const good = wellPlaced(ids, layout, theirs);
+      const gems = ids.map((id) => ({ id, pos: layout[id], cls: good.includes(id) ? '' : 'bad' }));
+      return `<figure><figcaption>${list.length > 1 ? `${n + 1}. ` : ''}${a.ok ? 'Exacte' : `${good.length} bien placée${good.length > 1 ? 's' : ''} sur ${ids.length}`}</figcaption>${boardSVG({ gems })}</figure>`;
+    }).join('');
+    return `<section><h3>${playerName(session, by)}${by === session.me ? ' (vous)' : ''}</h3>${boards ? `<div class="boards">${boards}</div>` : '<p class="hint">Aucune proposition.</p>'}</section>`;
+  }).join('')}`;
 }

@@ -6,12 +6,17 @@ import { commitTo, newSalt } from './net/protocol.js';
 
 const SAVE = 'echo-gemmes.partie';
 const FIELDS = ['mode', 'level', 'ext', 'gameNo', 'first', 'me', 'stage', 'mine', 'theirs', 'notes', 'log', 'pending',
-  'salt', 'commit', 'theirCommit', 'wantRematch', 'theyWantRematch', 'verdict', 'score', 'code', 'token'];
+  'limit', 'salt', 'commit', 'theirCommit', 'wantRematch', 'theyWantRematch', 'verdict', 'score', 'code', 'token'];
 
 export const loadSave = () => {
   try { return JSON.parse(localStorage.getItem(SAVE)); } catch { return null; }
 };
 export const clearSave = () => localStorage.removeItem(SAVE);
+
+/** Temps par coup, en secondes ; 0 : pas de limite. */
+export const LIMITS = [0, 15, 30, 60, 120];
+export const LIMIT = 30;
+export const readLimit = (v) => (LIMITS.includes(v) ? v : 0);
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const coin = () => (Math.random() < 0.5 ? 0 : 1);
@@ -19,7 +24,7 @@ const coin = () => (Math.random() < 0.5 ? 0 : 1);
 /** Partie en cours, vue par le joueur local (`me` vaut 0 ou 1). */
 export class Session {
   constructor(data) {
-    Object.assign(this, { score: [0, 0], gameNo: 1 }, data);
+    Object.assign(this, { score: [0, 0], gameNo: 1, limit: 0, clock: null }, data);
     this.onchange = () => {};
     this.dead = false;
     if (!this.stage) this.reset(data.first);
@@ -45,7 +50,54 @@ export class Session {
   changed() {
     if (this.dead) return;
     localStorage.setItem(SAVE, JSON.stringify(Object.fromEntries(this.fields.map((f) => [f, this[f]]))));
+    this.syncClock();
     this.onchange();
+  }
+
+  /** Identifie le tour chronométré ; null si le temps n'est pas compté. Le dernier tour ne l'est jamais. */
+  get clockKey() {
+    if (!this.limit || this.stage !== 'playing') return null;
+    const { turn, phase } = this.state;
+    return phase === 'play' && (turn === this.me || this.mode === 'net') ? `${this.gameNo}:${this.log.length}` : null;
+  }
+
+  /** Lance le temps au début d'un tour, l'arrête à la fin. */
+  syncClock() {
+    const key = this.clockKey;
+    if (key === (this.clock?.key ?? null)) return;
+    clearTimeout(this.clock?.timer);
+    this.clock = key === null ? null : { key };
+    if (key !== null) this.runClock(this.limit * 1000);
+  }
+
+  runClock(left) {
+    const { clock } = this;
+    clearTimeout(clock.timer);
+    // Sans autre téléphone, quitter l'écran des yeux suspend le temps.
+    if (!this.room && document.hidden) { clock.end = null; clock.left = left; return; }
+    clock.end = Date.now() + left;
+    clock.timer = setTimeout(() => this.expire(), left + this.grace);
+  }
+
+  get timeLeft() {
+    if (!this.clock || this.pending) return null;
+    return Math.max(0, this.clock.end === null ? this.clock.left : this.clock.end - Date.now());
+  }
+
+  /** Délai de tolérance avant de passer le tour. */
+  get grace() { return 0; }
+
+  /** Chaque téléphone ne passe que son propre tour. */
+  expire() { if (!this.dead && this.state.turn === this.me) this.ask({ t: 'skip' }); }
+
+  /** La page passe en arrière-plan ou en revient. */
+  away(hidden) {
+    if (this.room || !this.clock) return;
+    if (hidden) {
+      clearTimeout(this.clock.timer);
+      this.clock.left = this.timeLeft ?? this.clock.end - Date.now();
+      this.clock.end = null;
+    } else if (this.clock.end === null) this.runClock(this.clock.left);
   }
 
   canAsk(q) { return this.stage === 'playing' && !this.pending && canPlay(this.state, this.me, q); }
@@ -60,6 +112,7 @@ export class Session {
 
   leave() {
     this.dead = true;
+    clearTimeout(this.clock?.timer);
   }
 }
 

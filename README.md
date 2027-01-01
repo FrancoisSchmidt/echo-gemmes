@@ -39,9 +39,13 @@ L'hôte choisit le mode dans le salon :
 - **Normal** : chacun ne voit que ses propres réponses et propose une solution à son tour.
 - **Blitz** : toutes les réponses sont communes et chacun peut proposer une solution à tout moment.
 
-Dans les deux modes, la deuxième proposition fausse élimine.
+Il choisit aussi le nombre de vies (1, 2, 3 ou 5 ; 2 par défaut) : une proposition fausse en coûte une, et sans vie on est éliminé. À la fin, les propositions de chacun s'affichent.
 
 Le téléphone de l'hôte garde la mine et arbitre : si l'hôte quitte, la partie s'arrête. S'il est seulement coupé, elle reprend à son retour.
+
+## Temps par coup
+
+Chaque coup est limité à 30 secondes ; le tour passe ensuite au joueur suivant. Le réglage est à l'accueil, et dans le salon pour une grille commune : sans limite, 15 s, 30 s, 1 min ou 2 min. Sur un seul téléphone ou contre l'IA, le temps s'arrête quand on quitte la page.
 
 ## Lancer en local
 

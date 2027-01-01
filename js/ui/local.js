@@ -1,6 +1,6 @@
 import { NAME_LENGTH, cleanName } from '../group.js';
 import { questionText, answerText, answerHex } from '../engine/game.js';
-import { esc } from './group.js';
+import { esc, wellPlaced } from './group.js';
 
 // Écrans propres à la partie à deux sur un seul téléphone.
 
@@ -29,7 +29,8 @@ export function curtainScreen(root, session, { home }) {
   const last = session.log.at(-1);
   const news = !last || last.by === session.me ? ''
     : last.q.t === 'solve' ? `<p>${foe} a trouvé votre mine. C’est votre dernier tour !</p>`
-      : `<p class="answer"><i style="background:${answerHex(last.q, last.a) ?? 'transparent'}"></i><span>${foe} a joué : <b>${questionText(last.q)}</b> ${answerText(last.q, last.a)}</span></p>`;
+      : last.q.t === 'skip' ? `<p>${foe} a laissé passer son temps.</p>`
+        : `<p class="answer"><i style="background:${answerHex(last.q, last.a) ?? 'transparent'}"></i><span>${foe} a joué : <b>${questionText(last.q)}</b> ${answerText(last.q, last.a)}</span></p>`;
   root.innerHTML = `
     <header class="bar"><button type="button" class="back" aria-label="Accueil">‹</button><h1>Changement de joueur</h1></header>
     <section class="lobby curtain">
@@ -72,7 +73,7 @@ function closeness(session, by) {
   const { gems } = session.books[by];
   const mine = session.mines[1 - by];
   const placed = Object.keys(gems).length;
-  const good = session.ids.filter((id) => gems[id] && ['o', 'x', 'y'].every((k) => gems[id][k] === mine[id][k])).length;
+  const good = wellPlaced(session.ids, gems, mine).length;
   if (!placed) return 'Aucune gemme notée';
   if (!good) return `Aucune gemme bien placée sur ${session.ids.length}`;
   return `${good} gemme${good > 1 ? 's' : ''} bien placée${good > 1 ? 's' : ''} sur ${session.ids.length}`;

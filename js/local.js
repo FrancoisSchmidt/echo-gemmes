@@ -15,7 +15,7 @@ export class LocalSession extends Session {
     if (this.stage !== 'curtain' && this.state.phase !== 'over') this.stage = 'curtain';
   }
 
-  get fields() { return ['mode', 'ext', 'gameNo', 'first', 'me', 'stage', 'mines', 'books', 'done', 'log', 'names', 'score']; }
+  get fields() { return ['mode', 'ext', 'gameNo', 'first', 'me', 'stage', 'mines', 'books', 'done', 'log', 'names', 'score', 'limit']; }
 
   get mine() { return this.mines[this.me]; }
 

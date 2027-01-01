@@ -7,7 +7,7 @@ import { boardSVG } from './board-view.js';
 import { GemEditor, reasonText } from './placement.js';
 import { RayPen, portAt } from './rays.js';
 import { FacePen, faceEnds } from './faces.js';
-import { playersBar, playerName, groupStatus, groupResult } from './group.js';
+import { playersBar, playerName, groupStatus, groupResult, proposalsHTML, lives } from './group.js';
 import { localName, localStatus, localResult, localCompare } from './local.js';
 import { ask } from './dialog.js';
 import { rulesDialog } from './rules.js';
@@ -89,7 +89,7 @@ const OUTCOME = {
  */
 export function playScreen(root, session, { home }) {
   root.innerHTML = `
-    <header class="bar"><button type="button" class="back" aria-label="Accueil">‹</button><h1 class="status" role="status"></h1>${session.room ? soundButton() : ''}<button type="button" class="link" data-act="rules">Règles</button><span class="score"></span></header>
+    <header class="bar"><button type="button" class="back" aria-label="Accueil">‹</button><h1 class="status" role="status"></h1>${session.room ? soundButton() : ''}<button type="button" class="link" data-act="rules">Règles</button><span class="side"><span class="score"></span><span class="clock" role="timer"></span></span><i class="clockbar"></i></header>
     <div class="net"></div>
     ${session.mode === 'group' ? '<ol class="players" aria-label="Joueurs"></ol>' : ''}
     <nav class="tabs" ${session.mode === 'group' ? 'hidden' : ''}><button type="button" data-view="foe">Mine adverse</button><button type="button" data-view="mine">Ma mine</button></nav>
@@ -110,7 +110,7 @@ export function playScreen(root, session, { home }) {
         <p class="hint"></p>
         <button type="button" class="main wide" data-act="solve">Proposer cette solution</button>
       </div>
-      <section class="log-box"><h2 class="log-title"></h2><ol class="log"></ol></section>
+      <section class="log-box">${session.mode === 'group' ? '<div class="proposals"></div>' : ''}<h2 class="log-title"></h2><ol class="log"></ol></section>
     </div>`;
   const $ = (s) => root.querySelector(s);
   const group = session.mode === 'group'; // une seule mine pour tous
@@ -213,12 +213,33 @@ export function playScreen(root, session, { home }) {
   // Prendre une gemme quitte l'outil ; « Effacer » ne vise que ce que l'outil choisi dessine.
   $('.tray').addEventListener('pointerdown', (e) => { if (e.target.closest('[data-gem]')) drawing = null; }, true);
   $('.tools').addEventListener('click', (e) => {
-    if (!drawing || !e.target.closest('[data-tool=clear]')) return;
+    if (!e.target.closest('[data-tool=clear]')) return;
     e.stopPropagation();
-    if (drawing === 'ray') session.notes.rays.length = 0;
-    else for (const key of Object.keys(session.notes.faces)) delete session.notes.faces[key];
-    session.changed();
+    clear();
   }, true);
+
+  async function clear() {
+    const { notes } = session;
+    const [target, title] = drawing === 'ray' ? [notes.rays, 'Effacer tous les rayons ?']
+      : drawing === 'face' ? [notes.faces, 'Effacer toutes les arêtes ?'] : [notes.gems, 'Retirer toutes les gemmes posées ?'];
+    if (!Object.keys(target).length || !await ask(title, 'Le reste de vos notes est conservé.', 'Effacer')) return;
+    if (notes !== session.notes || isOver()) return; // la partie a avancé pendant la question
+    if (target === notes.gems) editor.tool('clear');
+    else {
+      if (Array.isArray(target)) target.length = 0; else for (const key of Object.keys(target)) delete target[key];
+      session.changed();
+    }
+  }
+
+  function drawClock() {
+    const left = session.timeLeft;
+    const mine = session.state.turn === session.me;
+    const s = left === null ? null : Math.ceil(left / 1000);
+    $('.clock').textContent = s === null ? '' : s < 60 ? `${s} s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    $('.bar').classList.toggle('late', mine && s !== null && s <= 5);
+    $('.bar').classList.toggle('timed-me', mine);
+    $('.clockbar').style.width = left === null ? '0' : `${Math.min(100, left / session.limit / 10)}%`;
+  }
 
   function action() {
     const box = $('.action');
@@ -238,6 +259,8 @@ export function playScreen(root, session, { home }) {
       const hex = answerHex(shownEntry.q, shownEntry.a);
       last = `<p class="answer"><i style="background:${hex ?? 'transparent'}"></i><span><b>${questionText(shownEntry.q)}</b> ${answerText(shownEntry.q, shownEntry.a)}</span></p>`;
     }
+    const own = session.log.filter((e) => e.by === session.me).at(-1);
+    if (own?.q.t === 'skip' && !sel) last = `<p class="hint warn">Temps écoulé : votre tour est passé.</p>${last}`;
     if (local && turn !== session.me) {
       box.innerHTML = phase === 'last' ? `<p>Votre proposition est exacte ! ${localName(session, session.foe)} a encore un dernier tour pour égaliser.</p>` : last;
       return;
@@ -245,7 +268,7 @@ export function playScreen(root, session, { home }) {
     const absent = group && session.isHost && turn !== null && !session.players[turn].on;
     const skip = absent ? `<button type="button" class="ghost wide" data-act="skip">Passer le tour de ${playerName(session, turn)} (déconnecté)</button>` : '';
     if (group && session.out) {
-      box.innerHTML = `${last}<p class="hint">Vos deux propositions étaient fausses. Vous pouvez suivre la fin de la partie.</p>${skip}`;
+      box.innerHTML = `${last}<p class="hint">Vous n’avez plus de vie. Vous pouvez suivre la fin de la partie.</p>${skip}`;
       return;
     }
     const label = !q ? 'Choisissez un repère ou une case'
@@ -333,7 +356,7 @@ export function playScreen(root, session, { home }) {
     $('.net').innerHTML = netBanner(session);
     if (local) {
       $('.handoff').innerHTML = session.mustPass ? `<button type="button" class="main wide" data-act="handoff">Passer le téléphone à ${localName(session, session.foe)}</button>` : '';
-      if (over) { compare(); return; }
+      if (over) { compare(); drawClock(); return; }
     }
     for (const b of root.querySelectorAll('[data-view]')) b.classList.toggle('on', b.dataset.view === view);
     const foe = view === 'foe';
@@ -369,9 +392,9 @@ export function playScreen(root, session, { home }) {
       b.setAttribute('aria-pressed', b.dataset.pen === drawing);
     }
     $('.hint').textContent = PEN_HINT[drawing] ?? (why || (check.ok
-      ? (group && session.out ? 'Vos deux propositions étaient fausses.'
+      ? (group && session.out ? 'Vous n’avez plus de vie.'
         : session.pending?.t === 'solve' ? 'Vérification de votre proposition…'
-          : canSolve ? `Solution complète. ${!group ? 'Une seule erreur fait perdre la partie.' : session.triesLeft > 1 ? 'Vous avez droit à deux propositions.' : 'Votre première proposition était fausse : c’est votre dernier essai.'}`
+          : canSolve ? `Solution complète. ${!group ? 'Une seule erreur fait perdre la partie.' : `Il vous reste ${lives(session.triesLeft)} : une erreur en coûte une.`}`
             : 'Solution complète. Attendez votre tour pour la proposer.')
       : 'Posez vos hypothèses. Touchez une case vide pour la marquer d’une croix ou d’un rond.'));
     $('.hint').classList.toggle('warn', Boolean(why) && !drawing);
@@ -379,6 +402,8 @@ export function playScreen(root, session, { home }) {
     action();
     log();
     result();
+    if (group) $('.proposals').innerHTML = over ? proposalsHTML(session) : '';
+    drawClock();
   }
 
   root.onclick = async (e) => {
@@ -404,7 +429,7 @@ export function playScreen(root, session, { home }) {
     if (act === 'pass' && await ask('Renoncer au dernier tour ?', 'L’adversaire gagnera la partie.', 'Renoncer')) session.ask({ t: 'pass' });
     const game = session.gameNo; // en Blitz, la partie peut finir pendant la question
     if (act === 'solve' && await ask('Proposer cette solution ?', !group ? 'Si une seule gemme est mal placée, vous perdez la partie.'
-      : session.triesLeft > 1 ? 'Si elle est fausse, il vous restera un seul essai.' : 'C’est votre dernier essai : si elle est fausse, vous êtes éliminé.', 'Proposer') && game === session.gameNo) {
+      : session.triesLeft > 1 ? `Si elle est fausse, il vous restera ${lives(session.triesLeft - 1)}.` : 'C’est votre dernière vie : si elle est fausse, la partie s’arrête pour vous.', 'Proposer') && game === session.gameNo) {
       session.ask({ t: 'solve', layout: structuredClone(session.notes.gems) });
     }
     if (act === 'rules') rulesDialog();
@@ -419,6 +444,7 @@ export function playScreen(root, session, { home }) {
     if (shownHere.isConnected) update(); else wide.removeEventListener('change', resized);
   };
   wide.addEventListener('change', resized);
+  const ticking = setInterval(() => { if (shownHere.isConnected) drawClock(); else clearInterval(ticking); }, 200);
   update();
   return update;
 }

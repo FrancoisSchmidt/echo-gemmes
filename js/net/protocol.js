@@ -1,6 +1,6 @@
 // Codes de salon, empreinte des mines et bornes des messages.
 
-export const VERSION = 3;
+export const VERSION = 4;
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // sans caractères ambigus
 export const CODE_LENGTH = 6;
 
