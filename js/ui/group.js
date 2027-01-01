@@ -2,7 +2,8 @@ import { TRIES_CHOICES } from '../engine/game.js';
 import { MIN_PLAYERS, MAX_PLAYERS, NAME_LENGTH, cleanName } from '../group.js';
 import { joinLink, isLocalOnly } from '../net/protocol.js';
 
-import { LIMITS } from '../session.js';
+import { LIMITS, LIMIT, LIMIT_MIN, LIMIT_MAX } from '../session.js';
+import { askNumber } from './dialog.js';
 import { boardSVG } from './board-view.js';
 
 // Écrans propres aux parties à grille commune, de 2 à 5 joueurs.
@@ -34,9 +35,25 @@ export async function inviteClick(button, code) {
   if (button?.dataset.act === 'share') navigator.share({ title: 'Écho-Gemmes', text: `Rejoins ma partie (code ${code})`, url: link }).catch(() => {});
 }
 
-export const limitName = (s) => (!s ? 'Sans' : s < 60 ? `${s} s` : `${s / 60} min`);
-/** Choix du temps par coup, à l'accueil et dans le salon. */
-export const limitSeg = (limit) => `<div class="seg" role="radiogroup" aria-label="Temps par coup">${LIMITS.map((v) => `<button type="button" role="radio" data-limit="${v}" aria-checked="${v === limit}" class="${v === limit ? 'on' : ''}">${limitName(v)}</button>`).join('')}</div>`;
+const limitName = (s) => (!s ? 'Sans' : s < 60 ? `${s} s` : s % 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : `${s / 60} min`);
+/** Choix du temps par coup, à l'accueil et dans le salon. Le dernier bouton laisse saisir une durée. */
+export function limitSeg(limit) {
+  const button = (data, text, on) => `<button type="button" role="radio" data-limit="${data}" aria-checked="${on}" class="${on ? 'on' : ''}">${text}</button>`;
+  const other = !LIMITS.includes(limit);
+  return `<div class="seg" role="radiogroup" aria-label="Temps par coup">${LIMITS.map((v) => button(v, limitName(v), v === limit)).join('')}${button('other', other ? limitName(limit) : 'Autre', other)}</div>`;
+}
+/** Durée voulue d'après le bouton touché ; null si on renonce à la saisie. */
+const pickLimit = async (button, current) => (button.dataset.limit !== 'other' ? Number(button.dataset.limit)
+  : askNumber('Temps par coup', `En secondes, de ${LIMIT_MIN} à ${LIMIT_MAX} (10 minutes).`, { value: current || LIMIT, min: LIMIT_MIN, max: LIMIT_MAX }));
+/** Touche sur un choix de durée : applique la valeur, puis redessine les boutons. */
+export async function changeLimit(button, current, apply) {
+  const box = button.closest('.limit-box');
+  const limit = await pickLimit(button, current);
+  if (limit === null || !box.isConnected) return;
+  apply(limit);
+  box.innerHTML = limitSeg(limit);
+  box.querySelector('.on').focus();
+}
 export const lives = (n) => (n > 1 ? `${n} vies` : 'une vie');
 
 const MODES = [
@@ -61,7 +78,7 @@ export function groupLobby(root, session, { home, banner, onName, onRules }) {
         ${session.isHost ? `<div class="seg" role="radiogroup" aria-label="Mode de jeu">${MODES.map(([id, name]) => `<button type="button" role="radio" data-play="${id}">${name}</button>`).join('')}</div>` : ''}
         <p class="hint" aria-live="polite"></p></div>
       ${session.isHost ? `<div class="mode"><h2>Vies par joueur</h2><div class="seg" role="radiogroup" aria-label="Vies par joueur">${TRIES_CHOICES.map((n) => `<button type="button" role="radio" data-tries="${n}">${n}</button>`).join('')}</div></div>
-      <div class="mode"><h2>Temps par coup</h2>${limitSeg(session.limit)}</div>` : '<p class="hint setup"></p>'}
+      <div class="mode"><h2>Temps par coup</h2><div class="limit-box"></div></div>` : '<p class="hint setup"></p>'}
       <p class="hint extras"></p>
       </div>
     </section>`;
@@ -79,11 +96,16 @@ export function groupLobby(root, session, { home, banner, onName, onRules }) {
       b.classList.toggle('on', b.dataset.play === id);
       b.setAttribute('aria-checked', b.dataset.play === id);
     }
-    for (const [key, value] of [['tries', session.tries], ['limit', session.limit]]) {
-      for (const b of root.querySelectorAll(`[data-${key}]`)) {
-        b.classList.toggle('on', Number(b.dataset[key]) === value);
-        b.setAttribute('aria-checked', Number(b.dataset[key]) === value);
-      }
+    for (const b of root.querySelectorAll('[data-tries]')) {
+      b.classList.toggle('on', Number(b.dataset.tries) === session.tries);
+      b.setAttribute('aria-checked', Number(b.dataset.tries) === session.tries);
+    }
+    const box = $('.limit-box');
+    if (box && box.dataset.value !== String(session.limit)) {
+      const focused = box.contains(document.activeElement);
+      box.dataset.value = session.limit;
+      box.innerHTML = limitSeg(session.limit);
+      if (focused) box.querySelector('.on').focus();
     }
     if (!session.isHost) $('.setup').textContent = `${session.tries > 1 ? `${session.tries} vies` : '1 vie'} par joueur, ${session.limit ? `${limitName(session.limit)} par coup` : 'sans limite de temps'}.`;
     $('.mode .hint').textContent = session.isHost ? text : `${name} : ${text[0].toLowerCase()}${text.slice(1)}`;
@@ -104,13 +126,14 @@ export function groupLobby(root, session, { home, banner, onName, onRules }) {
     session.rename(name);
   };
   root.onsubmit = null;
-  root.onclick = (e) => {
+  root.onclick = async (e) => {
     if (e.target.closest('.back')) { home(); return; }
     const play = e.target.closest('[data-play]')?.dataset.play;
     if (play) { session.setBlitz(play === 'blitz'); return; }
     const set = e.target.closest('[data-tries], [data-limit]');
     if (set) {
-      const rules = set.dataset.tries ? { tries: Number(set.dataset.tries) } : { limit: Number(set.dataset.limit) };
+      const rules = set.dataset.tries ? { tries: Number(set.dataset.tries) } : { limit: await pickLimit(set, session.limit) };
+      if (rules.limit === null) return;
       onRules(rules);
       session.setRules(rules);
       return;

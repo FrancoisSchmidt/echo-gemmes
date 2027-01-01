@@ -7,7 +7,7 @@ import { newCode, newToken, readCode, codeFromLink, CODE_LENGTH } from '../net/p
 import { placementScreen, playScreen, netText, netBanner } from './play.js';
 import { localSetup, curtainScreen } from './local.js';
 import { TRIES } from '../engine/game.js';
-import { groupLobby, inviteHTML, inviteClick, limitSeg } from './group.js';
+import { groupLobby, inviteHTML, inviteClick, limitSeg, changeLimit } from './group.js';
 import { rulesScreen } from './rules.js';
 import { gemSVG } from './board-view.js';
 import { ask } from './dialog.js';
@@ -16,6 +16,7 @@ import { follow, keepAwake, stopFollowing } from './alerts.js';
 const root = document.getElementById('app');
 const PREFS = 'echo-gemmes.options';
 const prefs = { level: 'medium', clear: false, black: false, name: '', names: ['', ''], limit: LIMIT, tries: TRIES, ...JSON.parse(localStorage.getItem(PREFS) ?? '{}') };
+const saveLimit = (limit) => { prefs.limit = limit; savePrefs(); };
 const savePrefs = () => localStorage.setItem(PREFS, JSON.stringify(prefs));
 
 let session = null;
@@ -67,7 +68,7 @@ async function quit() {
 }
 
 function startAi(saved) {
-  session = new AiSession(saved ?? { level: prefs.level, limit: prefs.limit, ext: { clear: prefs.clear, black: prefs.black } });
+  session = new AiSession({ ...(saved ?? { level: prefs.level, ext: { clear: prefs.clear, black: prefs.black } }), limit: 0 }); // jamais chronométré
   openSession();
   session.resume();
 }
@@ -116,11 +117,13 @@ function hostGroup(saved) {
 }
 
 function lobby(code) {
+  const mine = session;
   screen('lobby');
   root.innerHTML = `
     <header class="bar"><button type="button" class="back" aria-label="Accueil">‹</button><h1>Inviter un joueur</h1></header>
     <section class="lobby">
       ${inviteHTML(code)}
+      <div class="mode"><h2>Temps par coup</h2><div class="limit-box">${limitSeg(session.limit)}</div></div>
       <p class="hint" role="status"></p>
     </section>`;
   lobby.refresh = () => {
@@ -132,6 +135,15 @@ function lobby(code) {
   keepAwake(true); // l'hôte doit rester joignable pendant qu'il invite
   root.onclick = (e) => {
     if (e.target.closest('.back')) { session.leave(); session = null; clearSave(); home(); return; }
+    const pick = e.target.closest('[data-limit]');
+    if (pick) {
+      changeLimit(pick, mine.limit, (limit) => {
+        if (session !== mine || mine.onchange !== lobby.refresh) return; // l'autre joueur est arrivé entre-temps
+        mine.limit = limit;
+        saveLimit(limit);
+      });
+      return;
+    }
     inviteClick(e.target.closest('[data-act]'), code);
   };
 }
@@ -208,7 +220,6 @@ function home() {
       <fieldset><legend>Gemmes en option</legend>
         <label class="check"><input type="checkbox" name="clear" ${prefs.clear ? 'checked' : ''}><span>Cristal<small>dévie sans colorer</small></span></label>
         <label class="check"><input type="checkbox" name="black" ${prefs.black ? 'checked' : ''}><span>Obsidienne<small>absorbe l’onde</small></span></label>
-        <div class="limit"><h2>Temps par coup</h2>${limitSeg(prefs.limit)}</div>
       </fieldset>
       <section class="block"><h2>Contre l’IA</h2>
         <div class="seg" role="radiogroup" aria-label="Niveau">${[['easy', 'Facile'], ['medium', 'Moyen'], ['hard', 'Difficile']]
@@ -243,19 +254,13 @@ function home() {
         x.setAttribute('aria-checked', x === b);
       }
     }
-    if (b.dataset.limit) {
-      prefs.limit = Number(b.dataset.limit);
-      savePrefs();
-      b.parentElement.outerHTML = limitSeg(prefs.limit);
-      root.querySelector('.limit .on').focus();
-    }
     const { act } = b.dataset;
     if (act === 'resume') resume(loadSave());
     if (act === 'ai' && await fresh()) { clearSave(); startAi(); }
     if (act === 'host' && await fresh()) { clearSave(); host(); }
     if (act === 'local' && await fresh()) {
       screen('lobby');
-      localSetup(root, prefs.names, { home, start: (names) => { prefs.names = names; savePrefs(); clearSave(); startLocal(null, names); } });
+      localSetup(root, prefs.names, { home, limit: prefs.limit, onLimit: saveLimit, start: (names) => { prefs.names = names; savePrefs(); clearSave(); startLocal(null, names); } });
     }
     if (act === 'group' && await fresh()) { clearSave(); hostGroup(); }
     if (act === 'rules') { screen('rules'); rulesScreen(root, { home }); }

@@ -1,20 +1,25 @@
 import { NAME_LENGTH, cleanName } from '../group.js';
 import { questionText, answerText, answerHex } from '../engine/game.js';
-import { esc, wellPlaced } from './group.js';
+import { esc, wellPlaced, limitSeg, changeLimit } from './group.js';
 
 // Écrans propres à la partie à deux sur un seul téléphone.
 
 export const localName = (session, i) => esc(session.name(i));
 
-export function localSetup(root, names, { home, start }) {
+export function localSetup(root, names, { home, start, limit, onLimit }) {
   root.innerHTML = `
     <header class="bar"><button type="button" class="back" aria-label="Accueil">‹</button><h1>Sur ce téléphone</h1></header>
     <form class="lobby group">
       <p>Chacun cache ses gemmes, puis vous jouez à tour de rôle en vous passant le téléphone.</p>
       ${[0, 1].map((i) => `<label class="name">Joueur ${i + 1}<input name="p${i}" maxlength="${NAME_LENGTH}" autocomplete="off" spellcheck="false" placeholder="Joueur ${i + 1}" value="${esc(names[i] ?? '')}"></label>`).join('')}
+      <div class="mode"><h2>Temps par coup</h2><div class="limit-box">${limitSeg(limit)}</div></div>
       <button class="main wide">Commencer</button>
     </form>`;
-  root.onclick = (e) => { if (e.target.closest('.back')) home(); };
+  root.onclick = (e) => {
+    if (e.target.closest('.back')) { home(); return; }
+    const pick = e.target.closest('[data-limit]');
+    if (pick) changeLimit(pick, limit, (v) => { limit = v; onLimit(v); });
+  };
   root.onsubmit = (e) => {
     e.preventDefault();
     start([0, 1].map((i) => cleanName(e.target[`p${i}`].value)));

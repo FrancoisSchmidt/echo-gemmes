@@ -67,7 +67,7 @@ const rulesHTML = (inGame) => `
     </ul>
 
     <h2>Temps par coup</h2>
-    <p>Chaque coup est limité à 30 secondes, sauf réglage différent à l’accueil ou dans le salon. Le temps écoulé, le tour passe au joueur suivant. Le dernier tour, lui, n’est jamais chronométré. En Blitz, on peut toujours proposer hors de son tour.</p>
+    <p>Entre joueurs, chaque coup est limité à 30 secondes. La durée se règle en préparant la partie. Contre l’IA, le temps n’est pas compté. Le temps écoulé, le tour passe au joueur suivant. Le dernier tour, lui, n’est jamais chronométré. En Blitz, on peut toujours proposer hors de son tour.</p>
 
     <h2>À deux sur un téléphone</h2>
     <p>Les règles sont les mêmes. Après chaque tour, lisez la réponse, complétez vos notes, puis passez le téléphone : un écran neutre cache les deux mines pendant l’échange.</p>

@@ -14,9 +14,11 @@ export const loadSave = () => {
 export const clearSave = () => localStorage.removeItem(SAVE);
 
 /** Temps par coup, en secondes ; 0 : pas de limite. */
-export const LIMITS = [0, 15, 30, 60, 120];
+export const LIMITS = [0, 15, 30, 60]; // choix proposés ; toute durée entre LIMIT_MIN et LIMIT_MAX convient
+export const LIMIT_MIN = 5;
+export const LIMIT_MAX = 600;
 export const LIMIT = 30;
-export const readLimit = (v) => (LIMITS.includes(v) ? v : 0);
+export const readLimit = (v) => (Number.isInteger(v) && v >= LIMIT_MIN && v <= LIMIT_MAX ? v : 0);
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const coin = () => (Math.random() < 0.5 ? 0 : 1);
