@@ -294,6 +294,25 @@ dialog p { color: var(--soft); margin-bottom: 18px; }
 .rules-box p { color: inherit; margin: 0; }
 .rules-box .fine { color: var(--soft); }
 
+/* Salon de la grille commune sur un écran assez large : deux colonnes, puis trois */
+@media (min-width: 580px) and (min-height: 521px) {
+  #app:has(> .lobby.group) { max-width: 760px; }
+  section.lobby.group { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 28px; align-items: start; width: 100%; padding-bottom: 0; }
+  section.lobby.group .part { display: grid; gap: 14px; justify-items: center; align-content: start; width: 100%; }
+  section.lobby.group .qr { width: min(100%, 240px, max(150px, 100dvh - 515px)); }
+  section.lobby.group .hint { text-align: left; justify-self: start; }
+  section.lobby.group .roster, section.lobby.group .name, section.lobby.group .mode, section.lobby.group .row, section.lobby.group .wide { max-width: none; }
+}
+@media (min-width: 580px) and (max-width: 899px) and (min-height: 521px) {
+  /* Réglages de l'hôte sous les deux colonnes, eux aussi côte à côte */
+  section.lobby.group > .part:nth-child(3) { grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 28px; }
+  section.lobby.group > .part:nth-child(3) .mode:first-child { grid-row: 1 / span 2; }
+}
+@media (min-width: 900px) and (min-height: 521px) {
+  #app:has(> .lobby.group > :nth-child(3)) { max-width: 1080px; }
+  section.lobby.group:has(> :nth-child(3)) { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: auto 0; }
+  section.lobby.group .qr { width: min(100%, 240px, 100dvh - 335px); }
+}
 @media (max-height: 700px) {
   .bar { min-height: 42px; }
   .panel, .play, .notes, .action { gap: 8px; }
