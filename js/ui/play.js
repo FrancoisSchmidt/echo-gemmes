@@ -8,7 +8,7 @@ import { GemEditor, reasonText } from './placement.js';
 import { RayPen, portAt } from './rays.js';
 import { FacePen, faceEnds } from './faces.js';
 import { playersBar, playerName, groupStatus, groupResult } from './group.js';
-import { localName, localStatus, localResult } from './local.js';
+import { localName, localStatus, localResult, localCompare } from './local.js';
 import { ask } from './dialog.js';
 
 const TOOLS = `
@@ -98,6 +98,7 @@ export function playScreen(root, session, { home }) {
       <div class="board-box" data-for="notes"></div>
       <div class="board-box" data-for="mine"></div>
       <div class="result"></div>
+      ${session.mode === 'local' ? '<div class="compare"></div>' : ''}
       <div class="seg"></div>
       <div class="action"></div>
       <div class="notes">
@@ -113,6 +114,7 @@ export function playScreen(root, session, { home }) {
   const shared = group && session.blitz; // réponses communes à tous
   const local = session.mode === 'local'; // un seul téléphone pour deux
   let view = 'foe';
+  let seat = 0; // joueur dont on regarde le bilan, sur un seul téléphone
   let mode = 'probe'; // probe | notes : grille affichée sur téléphone
   const wide = window.matchMedia('(min-width: 900px) and (min-height: 521px)');
   let sel = null;
@@ -143,14 +145,15 @@ export function playScreen(root, session, { home }) {
     return { ports, cells };
   };
   /** Un rayon prend la couleur de la réponse connue à l'un de ses bouts. */
-  const rays = (ports) => (pen?.all() ?? session.notes.rays).map((list) => {
+  const rays = (ports, lists) => lists.map((list) => {
     const known = ports[portAt(list[0])] ?? ports[portAt(list.at(-1))];
     return { pts: list, hex: known && !known.a.absorbed ? answerHex({ t: 'wave' }, known.a) : '#ffa262' };
   });
   const drawn = (ports) => ({
-    marks: session.notes.marks, rays: rays(ports),
+    marks: session.notes.marks, rays: rays(ports, pen?.all() ?? session.notes.rays),
     faces: facePen?.all() ?? Object.entries(session.notes.faces).map(([key, v]) => faceEnds(key, v)),
   });
+  const gemList = (layout) => Object.entries(layout).map(([id, pos]) => ({ id, pos }));
   const pathOf = (layout) => {
     if (!shown || shown.q.t !== 'wave') return {};
     const path = [];
@@ -164,7 +167,7 @@ export function playScreen(root, session, { home }) {
     decor: () => {
       const k = knowledge(session.me);
       if (truth()) {
-        return { ...k, cells: {}, gems: Object.entries(session.theirs).map(([id, pos]) => ({ id, pos })), ...pathOf(session.theirs) };
+        return { ...k, cells: {}, gems: gemList(session.theirs), ...pathOf(session.theirs) };
       }
       // Sur téléphone, les hypothèses restent visibles ; à côté de l'autre grille, elles feraient doublon.
       return { ...k, ...(wide.matches ? { gems: [] } : drawn(k.ports)), sel, flash };
@@ -279,6 +282,28 @@ export function playScreen(root, session, { home }) {
       <button type="button" class="main" data-act="again" ${session.wantRematch ? 'disabled' : ''}>${again}</button></div></div>`;
   }
 
+  /** Fin de partie sur un seul téléphone : les notes d'un joueur face à la mine qu'il cherchait. */
+  function compare() {
+    const box = $('.compare');
+    const open = box.querySelector('details')?.open;
+    if (!root.classList.contains('comparing')) {
+      root.classList.add('comparing');
+      window.scrollTo(0, 0);
+    }
+    const { ports, cells } = knowledge(seat);
+    const notes = session.books[seat];
+    const mine = session.mines[1 - seat];
+    box.innerHTML = localCompare(session, seat, {
+      shown, open,
+      notes: boardSVG({
+        ports, cells, gems: gemList(notes.gems), marks: notes.marks, rays: rays(ports, notes.rays),
+        faces: Object.entries(notes.faces).map(([key, v]) => faceEnds(key, v)),
+      }),
+      answer: boardSVG({ ports, gems: gemList(mine), ...pathOf(mine) }),
+    });
+    result();
+  }
+
   function update() {
     if (session.log.length > seen) {
       const e = session.log.at(-1);
@@ -305,7 +330,7 @@ export function playScreen(root, session, { home }) {
     $('.net').innerHTML = netBanner(session);
     if (local) {
       $('.handoff').innerHTML = session.mustPass ? `<button type="button" class="main wide" data-act="handoff">Passer le téléphone à ${localName(session, session.foe)}</button>` : '';
-      if (over) for (const [v, i] of [['foe', session.foe], ['mine', session.me]]) $(`[data-view=${v}]`).textContent = `Mine de ${session.name(i)}`;
+      if (over) { compare(); return; }
     }
     for (const b of root.querySelectorAll('[data-view]')) b.classList.toggle('on', b.dataset.view === view);
     const foe = view === 'foe';
@@ -330,7 +355,7 @@ export function playScreen(root, session, { home }) {
     editor.render();
     if (view === 'mine') {
       $('[data-for=mine]').innerHTML = boardSVG({
-        ...knowledge(session.foe), cells: {}, gems: Object.entries(session.mine).map(([id, pos]) => ({ id, pos })), ...pathOf(session.mine),
+        ...knowledge(session.foe), cells: {}, gems: gemList(session.mine), ...pathOf(session.mine),
       });
     }
     const { check } = editor;
@@ -358,12 +383,13 @@ export function playScreen(root, session, { home }) {
     if (!b) return;
     if (b.matches('.back')) { home(); return; }
     if (b.dataset.view) { view = b.dataset.view; shown = null; update(); }
+    if (b.dataset.seat) { seat = Number(b.dataset.seat); shown = null; update(); $(`[data-seat="${seat}"]`).focus({ preventScroll: true }); }
     if (b.dataset.mode) { mode = b.dataset.mode; shown = null; sel = null; update(); }
     if (b.dataset.log) {
       const entry = session.log[b.dataset.log];
       shown = shown === entry ? null : entry;
       update();
-      if (shown) $('.board-box:not([hidden])').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      if (shown) $(local && isOver() ? '.pair' : '.board-box:not([hidden])').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     }
     const { act } = b.dataset;
     if (act === 'ask' && sel) {

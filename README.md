@@ -26,7 +26,7 @@ Les téléphones communiquent directement (WebRTC), mis en relation par le servi
 
 ## Jouer à deux sur le même téléphone
 
-**Jouer à tour de rôle** ne demande aucune connexion. Chacun cache ses gemmes, puis on se passe le téléphone ; un écran neutre s'affiche entre deux joueurs, et aussi quand on reprend une partie.
+**Jouer à tour de rôle** ne demande aucune connexion. Chacun cache ses gemmes, puis on se passe le téléphone ; un écran neutre s'affiche entre deux joueurs, et aussi quand on reprend une partie. À la fin, un bouton fait passer d'un joueur à l'autre : on voit ses notes à côté de la mine qu'il cherchait, et le nombre de gemmes bien placées.
 
 ## Grille commune, 2 à 5 joueurs
 

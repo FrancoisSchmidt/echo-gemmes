@@ -66,3 +66,32 @@ export function localResult(session) {
     <div class="row"><button type="button" class="ghost" data-act="home">Accueil</button>
     <button type="button" class="main" data-act="again">Revanche</button></div></div>`;
 }
+
+/** Combien de gemmes notées sont exactement à leur place. */
+function closeness(session, by) {
+  const { gems } = session.books[by];
+  const mine = session.mines[1 - by];
+  const placed = Object.keys(gems).length;
+  const good = session.ids.filter((id) => gems[id] && ['o', 'x', 'y'].every((k) => gems[id][k] === mine[id][k])).length;
+  if (!placed) return 'Aucune gemme notée';
+  if (!good) return `Aucune gemme bien placée sur ${session.ids.length}`;
+  return `${good} gemme${good > 1 ? 's' : ''} bien placée${good > 1 ? 's' : ''} sur ${session.ids.length}`;
+}
+
+/** Bilan d'un joueur : ses notes, la mine qu'il cherchait, et ses réponses repliées. */
+export function localCompare(session, by, { notes, answer, shown, open }) {
+  const list = session.log.map((e, i) => ({ e, i })).filter(({ e }) => e.by === by && e.q.t !== 'pass').reverse();
+  const rows = list.map(({ e, i }) => {
+    const inner = `<i style="background:${answerHex(e.q, e.a) ?? 'transparent'}"></i><b>${questionText(e.q)}</b><span>${answerText(e.q, e.a)}</span>`;
+    return `<li>${e.q.t === 'wave' ? `<button type="button" data-log="${i}" class="${shown === e ? 'on' : ''}">${inner}<em>trajet</em></button>` : `<div>${inner}</div>`}</li>`;
+  }).join('');
+  return `<div class="seg" role="group" aria-label="Joueur affiché">${[0, 1].map((i) => `<button type="button" data-seat="${i}" class="${i === by ? 'on' : ''}" aria-pressed="${i === by}">${localName(session, i)}</button>`).join('')}</div>
+  <section>
+    <p class="close">${closeness(session, by)}</p>
+    <div class="pair">
+      <figure><figcaption>Notes de ${localName(session, by)}</figcaption>${notes}</figure>
+      <figure><figcaption>Mine de ${localName(session, 1 - by)}</figcaption>${answer}</figure>
+    </div>
+    ${rows ? `<details ${open ? 'open' : ''}><summary>Ses réponses (${list.length})</summary><ol class="log">${rows}</ol></details>` : ''}
+  </section>`;
+}
