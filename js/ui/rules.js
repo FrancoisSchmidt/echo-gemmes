@@ -19,12 +19,19 @@ function example(layout, port) {
 
 const parts = (mask) => [[1, 'rouge'], [2, 'bleu'], [4, 'jaune'], [8, 'blanc']].filter(([b]) => mask & b).map(([, n]) => n).join(' + ');
 
-export function rulesScreen(root, { home }) {
+function colors() {
   const mixes = Object.keys(WAVE).map(Number).filter((m) => (m & (m - 1)) !== 0)
     .sort((a, b) => parts(a).split('+').length - parts(b).split('+').length);
-  root.innerHTML = `
-  <header class="bar"><button type="button" class="back" aria-label="Accueil">‹</button><h1>Règles</h1></header>
+  return `<h2>Les couleurs</h2>
+    <p>L’onde part incolore et se teinte de chaque couleur touchée. Toucher deux fois la même couleur ne change rien.</p>
+    <ul class="mixes">${mixes.map((m) => `<li><i style="background:${WAVE[m].hex}"></i><span><b>${WAVE[m].name}</b> ${parts(m)}</span></li>`).join('')}</ul>`;
+}
+
+/** Texte des règles. En cours de partie, les couleurs viennent en premier : c'est ce qu'on y cherche. */
+const rulesHTML = (inGame) => `
   <article class="rules">
+    ${inGame ? colors() : ''}
+    ${inGame ? '<h2>But du jeu</h2>' : ''}
     <p>Chaque joueur cache ses gemmes dans une mine de 10 colonnes sur 8 lignes. Le premier à reconstituer exactement la mine de l’autre l’emporte.</p>
 
     <h2>Cacher ses gemmes</h2>
@@ -50,9 +57,7 @@ export function rulesScreen(root, { home }) {
     <div class="board-box">${example({ yellow: { o: 0, x: 1, y: 4 }, blue: { o: 0, x: 5, y: 4 }, whiteS: { o: 0, x: 8, y: 1 } }, 1)}</div>
     <p>Ici l’onde partie de 2 touche le jaune puis le bleu : elle ressort verte, en 7.</p>
 
-    <h2>Les couleurs</h2>
-    <p>L’onde part incolore et se teinte de chaque couleur touchée. Toucher deux fois la même couleur ne change rien.</p>
-    <ul class="mixes">${mixes.map((m) => `<li><i style="background:${WAVE[m].hex}"></i><span><b>${WAVE[m].name}</b> ${parts(m)}</span></li>`).join('')}</ul>
+    ${inGame ? '' : colors()}
 
     <h2>Finir la partie</h2>
     <ul>
@@ -85,5 +90,21 @@ export function rulesScreen(root, { home }) {
     </ul>
     <p class="fine">Écho-Gemmes est un projet personnel aux graphismes et aux textes originaux, inspiré des jeux de société de déduction. Il n’est affilié à aucun éditeur.</p>
   </article>`;
+
+export function rulesScreen(root, { home }) {
+  root.innerHTML = `<header class="bar"><button type="button" class="back" aria-label="Accueil">‹</button><h1>Règles</h1></header>${rulesHTML(false)}`;
   root.onclick = (e) => { if (e.target.closest('.back')) home(); };
+}
+
+/** Règles par-dessus la partie, qui continue sans être quittée. */
+export function rulesDialog() {
+  const d = document.createElement('dialog');
+  d.className = 'rules-box';
+  d.setAttribute('aria-label', 'Règles');
+  d.innerHTML = `<header class="bar"><h1>Règles</h1><button type="button" class="ghost" autofocus>Fermer</button></header>${rulesHTML(true)}`;
+  d.querySelector('button').onclick = () => d.close();
+  d.onclick = (e) => { if (e.target === d) d.close(); }; // touché à côté de la fenêtre
+  d.onclose = () => d.remove();
+  document.body.append(d);
+  d.showModal();
 }

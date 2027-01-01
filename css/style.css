@@ -245,6 +245,18 @@ dialog::backdrop { background: #050b0acc; }
 dialog h2 { font-size: 1.25rem; margin-bottom: 8px; }
 dialog p { color: var(--soft); margin-bottom: 18px; }
 
+.bar .link { padding: 4px 8px; font-size: .94rem; }
+.score { white-space: nowrap; }
+.score:empty { display: none; }
+.rules-box { width: min(94vw, 600px); max-height: 90dvh; padding: 0 18px; overflow-y: auto; overscroll-behavior: contain; }
+.rules-box .bar { position: sticky; top: 0; z-index: 1; padding: 8px 0; background: var(--rock); }
+/* Deux colonnes même sur petit téléphone : les mélanges tiennent sur un écran. */
+.rules-box .mixes { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); }
+.rules-box h2 { margin-bottom: 0; }
+.rules-box .bar + .rules > h2:first-child { margin-top: 0; }
+.rules-box p { color: inherit; margin: 0; }
+.rules-box .fine { color: var(--soft); }
+
 @media (max-height: 700px) {
   .bar { min-height: 42px; }
   .panel, .play, .notes, .action { gap: 8px; }
@@ -262,7 +274,10 @@ dialog p { color: var(--soft); margin-bottom: 18px; }
   button { padding: 4px 10px; font-size: .92rem; line-height: 1.15; }
   .bar { min-height: 34px; gap: 4px; }
   .bar h1 { font-size: 1.02rem; line-height: 1.15; }
-  .bar .back { width: 40px; min-height: 34px; font-size: 1.6rem; }
+  .bar .link { padding: 4px; font-size: .84rem; }
+  .bar .score { padding: 0 4px; font-size: .92rem; }
+  .screen-playing .bar h1 { font-size: .94rem; overflow-wrap: anywhere; }
+  .bar .back { width: 32px; min-height: 34px; font-size: 1.6rem; }
   .hint { font-size: .8rem; line-height: 1.25; min-height: 0; }
   .banner { padding: 4px 10px; margin-bottom: 5px; font-size: .8rem; }
 
@@ -387,6 +402,7 @@ dialog p { color: var(--soft); margin-bottom: 18px; }
   .curtain h2 { font-size: 1.9rem; }
   .rules { max-width: 720px; margin-inline: auto; }
   dialog { padding: 16px; }
+  .rules-box { width: min(94vw, 720px); max-height: 94dvh; padding: 0 16px; }
 }
 /* Petit téléphone couché : on gagne encore quelques pixels par ligne. */
 @media (orientation: landscape) and (max-height: 330px) {

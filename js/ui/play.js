@@ -10,6 +10,7 @@ import { FacePen, faceEnds } from './faces.js';
 import { playersBar, playerName, groupStatus, groupResult } from './group.js';
 import { localName, localStatus, localResult, localCompare } from './local.js';
 import { ask } from './dialog.js';
+import { rulesDialog } from './rules.js';
 
 const TOOLS = `
   <button type="button" data-tool="rot">Tourner</button>
@@ -31,7 +32,7 @@ const netBanner = (session) => {
 /** Écran de placement de sa propre mine. */
 export function placementScreen(root, session, { home }) {
   root.innerHTML = `
-    <header class="bar"><button type="button" class="back" aria-label="Accueil">‹</button><h1>${session.mode === 'local' ? `${localName(session, session.me)}, cachez vos gemmes` : 'Cachez vos gemmes'}</h1></header>
+    <header class="bar"><button type="button" class="back" aria-label="Accueil">‹</button><h1>${session.mode === 'local' ? `${localName(session, session.me)}, cachez vos gemmes` : 'Cachez vos gemmes'}</h1><button type="button" class="link" data-act="rules">Règles</button></header>
     <div class="net"></div>
     <div class="board-box"></div>
     <section class="panel">
@@ -61,6 +62,7 @@ export function placementScreen(root, session, { home }) {
   });
   root.onclick = (e) => {
     const act = e.target.closest('[data-act]')?.dataset.act;
+    if (act === 'rules') rulesDialog();
     if (act === 'random') editor.tool('random');
     if (act === 'ok' && editor.check.ok && session.stage === 'placing') session.ready(session.mine);
     if (e.target.closest('.back')) home();
@@ -86,7 +88,7 @@ const OUTCOME = {
  */
 export function playScreen(root, session, { home }) {
   root.innerHTML = `
-    <header class="bar"><button type="button" class="back" aria-label="Accueil">‹</button><h1 class="status" role="status"></h1><span class="score"></span></header>
+    <header class="bar"><button type="button" class="back" aria-label="Accueil">‹</button><h1 class="status" role="status"></h1><button type="button" class="link" data-act="rules">Règles</button><span class="score"></span></header>
     <div class="net"></div>
     ${session.mode === 'group' ? '<ol class="players" aria-label="Joueurs"></ol>' : ''}
     <nav class="tabs" ${session.mode === 'group' ? 'hidden' : ''}><button type="button" data-view="foe">Mine adverse</button><button type="button" data-view="mine">Ma mine</button></nav>
@@ -404,6 +406,7 @@ export function playScreen(root, session, { home }) {
       : session.triesLeft > 1 ? 'Si elle est fausse, il vous restera un seul essai.' : 'C’est votre dernier essai : si elle est fausse, vous êtes éliminé.', 'Proposer') && game === session.gameNo) {
       session.ask({ t: 'solve', layout: structuredClone(session.notes.gems) });
     }
+    if (act === 'rules') rulesDialog();
     if (act === 'handoff') session.pass();
     if (act === 'skip') session.skip();
     if (act === 'again') session.rematch();
