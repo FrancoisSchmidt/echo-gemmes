@@ -20,7 +20,7 @@ export function inviteHTML(code) {
     <div class="part"><p>Scannez ce code avec l’appareil photo de l’autre téléphone.</p>
     <p class="or">ou entrez ce code dans « Rejoindre »</p>
     <p class="code">${code}</p>
-    <div class="row"><button type="button" class="ghost" data-act="copy">Copier le lien</button>${navigator.share ? '<button type="button" class="ghost" data-act="share">Envoyer le lien</button>' : ''}</div></div>`;
+    <div class="row">${navigator.share ? '<button type="button" class="main" data-act="share">Partager</button>' : ''}<button type="button" class="ghost" data-act="copy">Copier le lien</button></div></div>`;
 }
 
 export async function inviteClick(button, code) {

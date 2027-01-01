@@ -11,6 +11,7 @@ import { playersBar, playerName, groupStatus, groupResult } from './group.js';
 import { localName, localStatus, localResult, localCompare } from './local.js';
 import { ask } from './dialog.js';
 import { rulesDialog } from './rules.js';
+import { soundButton, toggleSound } from './alerts.js';
 
 const TOOLS = `
   <button type="button" data-tool="rot">Tourner</button>
@@ -88,7 +89,7 @@ const OUTCOME = {
  */
 export function playScreen(root, session, { home }) {
   root.innerHTML = `
-    <header class="bar"><button type="button" class="back" aria-label="Accueil">‹</button><h1 class="status" role="status"></h1><button type="button" class="link" data-act="rules">Règles</button><span class="score"></span></header>
+    <header class="bar"><button type="button" class="back" aria-label="Accueil">‹</button><h1 class="status" role="status"></h1>${session.room ? soundButton() : ''}<button type="button" class="link" data-act="rules">Règles</button><span class="score"></span></header>
     <div class="net"></div>
     ${session.mode === 'group' ? '<ol class="players" aria-label="Joueurs"></ol>' : ''}
     <nav class="tabs" ${session.mode === 'group' ? 'hidden' : ''}><button type="button" data-view="foe">Mine adverse</button><button type="button" data-view="mine">Ma mine</button></nav>
@@ -407,6 +408,7 @@ export function playScreen(root, session, { home }) {
       session.ask({ t: 'solve', layout: structuredClone(session.notes.gems) });
     }
     if (act === 'rules') rulesDialog();
+    if (act === 'sound') { toggleSound(); b.outerHTML = soundButton(); $('.sound').focus(); }
     if (act === 'handoff') session.pass();
     if (act === 'skip') session.skip();
     if (act === 'again') session.rematch();

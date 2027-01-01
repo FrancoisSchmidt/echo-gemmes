@@ -20,7 +20,9 @@ Une fois installé, le mode contre l'IA fonctionne hors ligne.
 
 ## Jouer à deux
 
-Un joueur touche **Inviter un joueur**. L'autre scanne le QR code avec son appareil photo, ouvre le lien reçu ou tape le code à six caractères.
+Un joueur touche **Inviter un joueur**. L'autre scanne le QR code avec son appareil photo, ouvre le lien reçu (bouton **Partager**) ou tape le code à six caractères.
+
+L'écran reste allumé pendant la partie. À plusieurs téléphones, une vibration (Android), un petit son et le titre de l'onglet signalent votre tour ; le haut-parleur en haut de l'écran coupe le son.
 
 Les téléphones communiquent directement (WebRTC), mis en relation par le service public gratuit de [PeerJS](https://peerjs.com). Si le réseau bloque cette liaison, le jeu passe au bout de quelques secondes par un relais public gratuit (MQTT : EMQX, puis HiveMQ). Les messages y sont chiffrés avec une clé tirée du code de la partie.
 

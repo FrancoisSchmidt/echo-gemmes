@@ -10,6 +10,7 @@ import { groupLobby, inviteHTML, inviteClick } from './group.js';
 import { rulesScreen } from './rules.js';
 import { gemSVG } from './board-view.js';
 import { ask } from './dialog.js';
+import { follow, keepAwake, stopFollowing } from './alerts.js';
 
 const root = document.getElementById('app');
 const PREFS = 'echo-gemmes.options';
@@ -41,6 +42,7 @@ function openSession() {
       const show = { playing: playScreen, lobby: groupLobby, curtain: curtainScreen, placing: placementScreen }[stage];
       refresh = show(root, session, { home: quit, banner: netBanner, onName: (name) => { prefs.name = name; savePrefs(); } });
     } else refresh();
+    follow(session);
   };
   session.onchange();
 }
@@ -126,6 +128,7 @@ function lobby(code) {
   };
   session.onchange = lobby.refresh;
   lobby.refresh();
+  keepAwake(true); // l'hôte doit rester joignable pendant qu'il invite
   root.onclick = (e) => {
     if (e.target.closest('.back')) { session.leave(); session = null; clearSave(); home(); return; }
     inviteClick(e.target.closest('[data-act]'), code);
@@ -141,6 +144,7 @@ function join(code, saved) {
     session = saved.mode === 'group' ? new GroupGuest(saved, room) : new NetSession(saved, room);
     openSession();
   } else {
+    keepAwake(true);
     screen('lobby');
     root.innerHTML = `
       <header class="bar"><button type="button" class="back" aria-label="Accueil">‹</button><h1>Rejoindre ${code}</h1></header>
@@ -190,6 +194,7 @@ const logo = () => `
   </svg>`;
 
 function home() {
+  stopFollowing();
   screen('home');
   const saved = loadSave();
   root.innerHTML = `

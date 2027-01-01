@@ -246,6 +246,8 @@ dialog h2 { font-size: 1.25rem; margin-bottom: 8px; }
 dialog p { color: var(--soft); margin-bottom: 18px; }
 
 .bar .link { padding: 4px 8px; font-size: .94rem; }
+.sound { flex: none; display: grid; place-items: center; min-width: 40px; }
+.sound svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .score { white-space: nowrap; }
 .score:empty { display: none; }
 .rules-box { width: min(94vw, 600px); max-height: 90dvh; padding: 0 18px; overflow-y: auto; overscroll-behavior: contain; }
