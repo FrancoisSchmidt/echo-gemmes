@@ -39,7 +39,7 @@ L'hôte choisit le mode dans le salon :
 - **Normal** : chacun ne voit que ses propres réponses et propose une solution à son tour.
 - **Blitz** : toutes les réponses sont communes et chacun peut proposer une solution à tout moment.
 
-Il choisit aussi le nombre de vies (1, 2, 3 ou 5 ; 2 par défaut) : une proposition fausse en coûte une, et sans vie on est éliminé. À la fin, les propositions de chacun s'affichent, et toucher un nom montre ses notes.
+Il choisit aussi le nombre de vies (1, 2, 3 ou 5 ; 2 par défaut) : une proposition fausse en coûte une, et sans vie on est éliminé. À la fin, les propositions de chacun s'affichent, et toucher un nom montre ses notes, avec le nombre de gemmes bien placées. Sur un téléphone couché, un bouton passe des notes aux propositions.
 
 Le téléphone de l'hôte garde la mine et arbitre : si l'hôte quitte, la partie s'arrête. S'il est seulement coupé, elle reprend à son retour.
 

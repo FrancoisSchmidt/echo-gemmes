@@ -181,6 +181,13 @@ export function groupResult(session) {
 /** Gemmes exactement à leur place. */
 export const wellPlaced = (ids, gems, mine) => ids.filter((id) => gems[id] && ['o', 'x', 'y'].every((k) => gems[id][k] === mine[id][k]));
 
+/** La même chose en mots, pour les notes d'un joueur. */
+export function placedText(ids, gems, mine) {
+  if (!Object.keys(gems).length) return 'aucune gemme notée';
+  const n = wellPlaced(ids, gems, mine).length;
+  return `${n ? `${n} bien placée${n > 1 ? 's' : ''}` : 'aucune bien placée'} sur ${ids.length}`;
+}
+
 /** Fin de partie : toutes les propositions, joueur par joueur, le gagnant d'abord. */
 export function proposalsHTML(session) {
   const { ids, theirs, log, players } = session;

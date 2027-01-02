@@ -7,7 +7,7 @@ import { boardSVG } from './board-view.js';
 import { GemEditor, reasonText, hasMouse } from './placement.js';
 import { RayPen, portAt } from './rays.js';
 import { FacePen, faceEnds, eraseNote } from './faces.js';
-import { playersBar, playerName, groupStatus, groupResult, proposalsHTML, lives } from './group.js';
+import { playersBar, playerName, groupStatus, groupResult, proposalsHTML, placedText, lives } from './group.js';
 import { localName, localStatus, localResult, localCompare } from './local.js';
 import { ask } from './dialog.js';
 import { rulesDialog } from './rules.js';
@@ -105,6 +105,7 @@ export function playScreen(root, session, { home }) {
       <div class="result"></div>
       ${['local', 'net'].includes(session.mode) ? '<div class="compare"></div>' : ''}
       <div class="seg"></div>
+      <p class="close" hidden></p>
       <div class="action"></div>
       <div class="notes">
         <div class="tools">${TOOLS}<button type="button" data-tool="clear">Effacer</button></div>
@@ -112,7 +113,8 @@ export function playScreen(root, session, { home }) {
         <p class="hint"></p>
         <button type="button" class="main wide" data-act="solve">Proposer cette solution</button>
       </div>
-      <section class="log-box">${session.mode === 'group' ? '<div class="proposals"></div>' : ''}<h2 class="log-title"></h2><ol class="log"></ol></section>
+      ${session.mode === 'group' ? '<section class="proposals"></section>' : ''}
+      <section class="log-box"><h2 class="log-title"></h2><ol class="log"></ol></section>
     </div>`;
   const $ = (s) => root.querySelector(s);
   const group = session.mode === 'group'; // une seule mine pour tous
@@ -122,6 +124,7 @@ export function playScreen(root, session, { home }) {
   let view = 'foe';
   let seat = local ? 0 : session.me; // joueur dont on regarde les notes, en fin de partie
   let mode = 'probe'; // probe | notes : grille affichée sur téléphone
+  let panel = 'notes'; // notes | proposals : fin d'une grille commune, téléphone couché
   const wide = window.matchMedia('(min-width: 900px) and (min-height: 521px)');
   const lying = window.matchMedia('(orientation: landscape) and (max-height: 520px)'); // téléphone couché
   let sel = null;
@@ -136,8 +139,10 @@ export function playScreen(root, session, { home }) {
   session.notes.faces ??= {};
 
   const isOver = () => session.state.phase === 'over';
-  /** Les deux grilles sont-elles visibles ensemble ? Sur téléphone couché, à la fin d'une grille commune. */
-  const both = () => wide.matches || (group && lying.matches && isOver());
+  /** Les deux grilles sont-elles visibles ensemble ? Sur téléphone couché, en fin de partie. */
+  const both = () => wide.matches || (lying.matches && isOver());
+  /** Téléphone couché, fin d'une grille commune : les notes ou les propositions occupent la droite. */
+  const choosing = () => group && isOver() && both() && !wide.matches;
   const truth = () => isOver() && session.theirs;
 
   const who = () => (group && isOver() ? seat : session.me);
@@ -297,7 +302,7 @@ export function playScreen(root, session, { home }) {
   function log() {
     const by = view === 'foe' ? who() : session.foe;
     const list = session.log.map((e, i) => ({ e, i })).filter(({ e }) => shared || e.by === by).reverse();
-    const canTrace = view === 'mine' || (truth() && (both() || mode === 'probe'));
+    const canTrace = view === 'mine' || (truth() && (both() ? !choosing() || panel === 'notes' : mode === 'probe'));
     $('.log-box > .log-title').textContent = shared ? 'Toutes les réponses' : by !== session.me && group ? `Réponses de ${session.players[by].name || `Joueur ${by + 1}`}` : view === 'foe' ? 'Mes réponses' : 'Ce que l’adversaire sait';
     $('.log').innerHTML = list.map(({ e, i }) => {
       const hex = answerHex(e.q, e.a);
@@ -383,8 +388,10 @@ export function playScreen(root, session, { home }) {
     const foe = view === 'foe';
     const pair = both();
     root.classList.toggle('both', pair && !wide.matches);
-    const showProbe = foe && (pair || mode === 'probe');
-    const showNotes = foe && (pair || mode === 'notes');
+    const pick = choosing();
+    const boards = foe && !(pick && panel === 'proposals');
+    const showProbe = boards && (pair || mode === 'probe');
+    const showNotes = boards && (pair || mode === 'notes');
     const titles = [['probe', over ? 'Solution' : 'Sonder'], ['notes', !over ? 'Noter et proposer' : who() === session.me ? 'Mes notes'
       : `Notes de ${playerName(session, seat)}${session.notesOf(seat) ? '' : ' (non reçues)'}`]];
     $('.play').classList.toggle('mine-view', !foe);
@@ -393,14 +400,18 @@ export function playScreen(root, session, { home }) {
     $('[data-for=mine]').hidden = foe;
     $('.action').hidden = !showProbe || over;
     $('.notes').hidden = !showNotes || over;
+    const placed = truth() && (who() === session.me || session.notesOf(seat)) ? placedText(session.ids, shownNotes().gems, session.theirs) : '';
     for (const [m, t] of titles) {
       const el = $(`[data-title=${m}]`);
-      el.innerHTML = t; // nom déjà échappé
-      el.hidden = !foe || !pair;
+      el.innerHTML = `<span>${t}</span>${m === 'notes' && placed ? `<small>${placed}</small>` : ''}`; // nom déjà échappé
+      el.hidden = !boards || !pair;
     }
-    $('.seg').hidden = !foe || pair;
-    $('.seg').innerHTML = titles
-      .map(([m, t]) => `<button type="button" data-mode="${m}" class="${mode === m ? 'on' : ''}">${t}</button>`).join('');
+    $('.close').innerHTML = placed && `${titles[1][1]} : ${placed}`;
+    $('.close').hidden = !placed || !foe || pair;
+    $('.seg').hidden = !foe || (pair && !pick);
+    $('.seg').innerHTML = pick
+      ? [['notes', 'Notes'], ['proposals', 'Propositions']].map(([p, t]) => `<button type="button" data-panel="${p}" class="${panel === p ? 'on' : ''}" aria-pressed="${panel === p}">${t}</button>`).join('')
+      : titles.map(([m, t]) => `<button type="button" data-mode="${m}" class="${mode === m ? 'on' : ''}">${t}</button>`).join('');
     probe.render();
     editor.layout = shownNotes().gems;
     editor.render();
@@ -427,7 +438,10 @@ export function playScreen(root, session, { home }) {
     action();
     log();
     result();
-    if (group) $('.proposals').innerHTML = over ? proposalsHTML(session) : '';
+    if (group) {
+      $('.proposals').innerHTML = over ? proposalsHTML(session) : '';
+      $('.proposals').hidden = pick && panel !== 'proposals';
+    }
     drawClock();
   }
 
@@ -436,8 +450,9 @@ export function playScreen(root, session, { home }) {
     if (!b) return;
     if (b.matches('.back')) { home(); return; }
     if (b.dataset.view) { view = b.dataset.view; shown = null; update(); }
-    if (b.dataset.seat) { seat = Number(b.dataset.seat); shown = null; if (group) mode = 'notes'; update(); $(`[data-seat="${seat}"]`).focus({ preventScroll: true }); }
+    if (b.dataset.seat) { seat = Number(b.dataset.seat); shown = null; if (group) { mode = 'notes'; panel = 'notes'; } update(); $(`[data-seat="${seat}"]`).focus({ preventScroll: true }); }
     if (b.dataset.mode) { mode = b.dataset.mode; shown = null; sel = null; update(); }
+    if (b.dataset.panel) { panel = b.dataset.panel; shown = null; update(); $(`[data-panel="${panel}"]`).focus({ preventScroll: true }); }
     if (b.dataset.log) {
       const entry = session.log[b.dataset.log];
       shown = shown === entry ? null : entry;

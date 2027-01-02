@@ -112,6 +112,7 @@ button:disabled { opacity: .45; cursor: default; }
 .answer { display: flex; align-items: center; gap: 12px; font-size: 1.05rem; }
 .answer i { width: 34px; height: 34px; border-radius: 50%; border: 2px solid #ffffff66; flex: none; }
 .log-title, .col-title { font-size: 1rem; margin-top: 4px; }
+.col-title small { margin-left: 8px; font-size: .88rem; font-weight: 400; color: var(--soft); }
 .result:empty { display: none; }
 .log li > * { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 4px 10px; background: none; border-radius: 10px; text-align: left; font-weight: 400; }
 .log button { min-height: 44px; }
@@ -145,8 +146,10 @@ button:disabled { opacity: .45; cursor: default; }
   .action { grid-area: action; }
   .notes { grid-area: notes; }
   .log-box { grid-area: log; }
-  .log-box:has(.proposals:not(:empty)) { grid-area: 4 / 1 / 6 / -1; }
-  .play .boards { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+  /* Fin d'une grille commune : propositions à gauche, réponses à droite */
+  .proposals { grid-area: 4 / 1 / 6 / 2; align-content: start; }
+  .proposals:not(:empty) ~ .log-box { grid-area: 4 / 2 / 6 / 3; }
+  .play .boards { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
 }
 
 /* Accueil */
@@ -393,11 +396,6 @@ dialog p { color: var(--soft); margin-bottom: 18px; }
   .screen-placing .chip { min-height: 48px; }
   .screen-placing .chip svg { width: calc(var(--w) * 10px); }
   .log-box { grid-row: 8; min-height: 0; gap: 2px; overflow: hidden; }
-  .log-box:has(.proposals:not(:empty)) { overflow-y: auto; overscroll-behavior: contain; }
-  .log-box:has(.proposals:not(:empty)) .log { flex: none; }
-  .proposals { gap: 6px; }
-  .proposals h3, .boards figcaption { font-size: .8rem; }
-  .boards { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px; }
   .log-title { font-size: .84rem; margin: 0; }
   .log { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
   .log li > * { min-height: 26px; padding: 2px 6px; gap: 7px; font-size: .84rem; line-height: 1.2; }
@@ -425,31 +423,42 @@ dialog p { color: var(--soft); margin-bottom: 18px; }
   .pair { grid-column: 2; grid-row: 1 / -1; align-self: start; margin: 0; }
   .compare figcaption { font-size: .8rem; line-height: 1.2; }
 
-  /* Bilan d'une grille commune : solution et notes du joueur choisi côte à côte, le reste à gauche */
+  /* Fin de partie contre l'IA ou en grille commune : solution et notes côte à côte, le reste à gauche */
   #app.screen-playing.both {
     grid-template-columns: minmax(185px, 1fr) repeat(2, minmax(0, calc((var(--full) - 74px) * 1.2)));
-    grid-template-rows: repeat(3, auto) minmax(0, 1fr);
+    grid-template-rows: repeat(4, auto) minmax(0, 1fr);
   }
   .screen-playing.both > *, .both .play > * { grid-column: 1; }
   .screen-playing.both .players { grid-area: 1 / 2 / 2 / -1; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); align-self: center; }
-  .both .col-title { grid-row: 2; font-size: .84rem; line-height: 1.2; text-align: center; margin: 0 0 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #app.both .tabs { grid-area: 1 / 2 / 2 / -1; align-self: center; width: 100%; max-width: 420px; margin: 0 auto 5px; }
+  .both .col-title { grid-row: 2; display: flex; justify-content: center; align-items: baseline; gap: 6px; font-size: .84rem; line-height: 1.2; margin: 0 0 3px; white-space: nowrap; }
+  .both .col-title span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .both .col-title small { flex: none; margin: 0; font-size: .76rem; }
   .both .play > [data-title=probe] { grid-column: 2; }
   .both .play > [data-title=notes] { grid-column: 3; }
   .screen-playing.both .board-box { grid-row: 3 / -1; width: 100%; }
   .screen-playing.both [data-for=probe] { grid-column: 2; }
   .screen-playing.both [data-for=notes] { grid-column: 3; }
   .both .result { grid-row: 3; }
-  .both .log-box { grid-row: 4; }
+  #app.both [data-for=mine] { grid-column: 2 / -1; justify-self: center; width: min(100%, calc((var(--full) - 74px) * 1.2)); }
+  #app.both .seg { grid-area: 4 / 1; margin: 0 0 5px; }
+  .both .log-box { grid-row: 5; }
+  .both .proposals { grid-column: 2 / -1; grid-row: 2 / -1; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px 14px; overflow-y: auto; overscroll-behavior: contain; }
+  .both .proposals > :is(h2, p) { flex: 1 0 100%; }
+  .both .proposals section { max-width: 100%; }
+  .both .proposals h3, .both .boards figcaption { font-size: .8rem; line-height: 1.2; }
+  .both .boards { display: flex; flex-wrap: wrap; gap: 6px; }
+  .both .boards figure { width: 150px; }
   .both .log em { display: none; }
   .both .log b { min-width: 0; white-space: nowrap; }
   .both .log span { min-width: 0; }
   .both .log li > * { padding: 3px 2px; gap: 6px; font-size: .78rem; }
   .both .log small { display: block; margin: 0; font-size: .72rem; }
   .both .bar h1 { font-size: 0; } /* la carte du résultat suffit ; reste lu à voix haute */
-  .both .players ~ .play .card { grid-template-columns: minmax(0, 1fr); gap: 5px; padding: 7px 9px; }
-  .both .players ~ .play .card h2 { overflow-wrap: anywhere; }
-  .both .players ~ .play .card .row { grid-area: auto; align-self: auto; }
-  .both .players ~ .play .card button { max-width: none; flex: 1 1 auto; min-height: 34px; white-space: nowrap; padding: 4px 6px; font-size: .74rem; }
+  .screen-playing.both .play .card { grid-template-columns: minmax(0, 1fr); gap: 5px; padding: 7px 9px; }
+  .screen-playing.both .play .card h2 { font-size: 1rem; overflow-wrap: anywhere; }
+  .screen-playing.both .play .card .row { grid-area: auto; align-self: auto; }
+  .screen-playing.both .play .card button { max-width: none; flex: 1 1 auto; min-height: 34px; white-space: nowrap; padding: 4px 6px; font-size: .74rem; }
 
   /* Accueil */
   .logo, .tag { display: none; }

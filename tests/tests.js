@@ -7,6 +7,7 @@ import { sendWave, PORTS, portName, askCell } from '../js/engine/wave.js';
 import { WAVE } from '../js/engine/colors.js';
 import { groupState, gameState, canPlay, answer, validQuestion, validAnswer } from '../js/engine/game.js';
 import { Brain } from '../js/ai/solver.js';
+import { placedText } from '../js/ui/group.js';
 
 const results = [];
 const out = document.getElementById('out');
@@ -398,6 +399,16 @@ export function twins(n, ext = {}) {
   return { n, found, examples };
 }
 window.twins = twins;
+
+test('bilan : nombre de gemmes bien placées dans les notes', () => {
+  const mine = randomLayout(BASE_SET);
+  const [first, second] = BASE_SET;
+  const same = (a, b) => { if (a !== b) throw new Error(`« ${a} » au lieu de « ${b} »`); };
+  same(placedText(BASE_SET, {}, mine), 'aucune gemme notée');
+  same(placedText(BASE_SET, { [first]: { ...mine[first], x: mine[first].x + 1 } }, mine), 'aucune bien placée sur 5');
+  same(placedText(BASE_SET, { [first]: mine[first] }, mine), '1 bien placée sur 5');
+  same(placedText(BASE_SET, { [first]: mine[first], [second]: mine[second] }, mine), '2 bien placées sur 5');
+});
 
 const ko = results.filter((r) => !r.ok).length;
 document.getElementById('sum').textContent = ko ? `${ko} test(s) en échec sur ${results.length}` : `${results.length} tests réussis`;
