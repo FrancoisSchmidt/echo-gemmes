@@ -123,6 +123,7 @@ export function playScreen(root, session, { home }) {
   let seat = local ? 0 : session.me; // joueur dont on regarde les notes, en fin de partie
   let mode = 'probe'; // probe | notes : grille affichée sur téléphone
   const wide = window.matchMedia('(min-width: 900px) and (min-height: 521px)');
+  const lying = window.matchMedia('(orientation: landscape) and (max-height: 520px)'); // téléphone couché
   let sel = null;
   let shown = null; // entrée du journal dont on affiche le trajet
   let seen = session.log.length;
@@ -135,6 +136,8 @@ export function playScreen(root, session, { home }) {
   session.notes.faces ??= {};
 
   const isOver = () => session.state.phase === 'over';
+  /** Les deux grilles sont-elles visibles ensemble ? Sur téléphone couché, à la fin d'une grille commune. */
+  const both = () => wide.matches || (group && lying.matches && isOver());
   const truth = () => isOver() && session.theirs;
 
   const who = () => (group && isOver() ? seat : session.me);
@@ -294,7 +297,7 @@ export function playScreen(root, session, { home }) {
   function log() {
     const by = view === 'foe' ? who() : session.foe;
     const list = session.log.map((e, i) => ({ e, i })).filter(({ e }) => shared || e.by === by).reverse();
-    const canTrace = view === 'mine' || (truth() && (wide.matches || mode === 'probe'));
+    const canTrace = view === 'mine' || (truth() && (both() || mode === 'probe'));
     $('.log-box > .log-title').textContent = shared ? 'Toutes les réponses' : by !== session.me && group ? `Réponses de ${session.players[by].name || `Joueur ${by + 1}`}` : view === 'foe' ? 'Mes réponses' : 'Ce que l’adversaire sait';
     $('.log').innerHTML = list.map(({ e, i }) => {
       const hex = answerHex(e.q, e.a);
@@ -378,8 +381,10 @@ export function playScreen(root, session, { home }) {
     if (duo && over) { compare(); drawClock(); return; }
     for (const b of root.querySelectorAll('[data-view]')) b.classList.toggle('on', b.dataset.view === view);
     const foe = view === 'foe';
-    const showProbe = foe && (wide.matches || mode === 'probe');
-    const showNotes = foe && (wide.matches || mode === 'notes');
+    const pair = both();
+    root.classList.toggle('both', pair && !wide.matches);
+    const showProbe = foe && (pair || mode === 'probe');
+    const showNotes = foe && (pair || mode === 'notes');
     const titles = [['probe', over ? 'Solution' : 'Sonder'], ['notes', !over ? 'Noter et proposer' : who() === session.me ? 'Mes notes'
       : `Notes de ${playerName(session, seat)}${session.notesOf(seat) ? '' : ' (non reçues)'}`]];
     $('.play').classList.toggle('mine-view', !foe);
@@ -391,9 +396,9 @@ export function playScreen(root, session, { home }) {
     for (const [m, t] of titles) {
       const el = $(`[data-title=${m}]`);
       el.innerHTML = t; // nom déjà échappé
-      el.hidden = !foe || !wide.matches;
+      el.hidden = !foe || !pair;
     }
-    $('.seg').hidden = !foe || wide.matches;
+    $('.seg').hidden = !foe || pair;
     $('.seg').innerHTML = titles
       .map(([m, t]) => `<button type="button" data-mode="${m}" class="${mode === m ? 'on' : ''}">${t}</button>`).join('');
     probe.render();
@@ -461,9 +466,9 @@ export function playScreen(root, session, { home }) {
   };
   const shownHere = $('.play');
   const resized = () => {
-    if (shownHere.isConnected) update(); else wide.removeEventListener('change', resized);
+    if (shownHere.isConnected) update(); else for (const m of [wide, lying]) m.removeEventListener('change', resized);
   };
-  wide.addEventListener('change', resized);
+  for (const m of [wide, lying]) m.addEventListener('change', resized);
   const ticking = setInterval(() => { if (shownHere.isConnected) drawClock(); else clearInterval(ticking); }, 200);
   update();
   return update;

@@ -425,6 +425,32 @@ dialog p { color: var(--soft); margin-bottom: 18px; }
   .pair { grid-column: 2; grid-row: 1 / -1; align-self: start; margin: 0; }
   .compare figcaption { font-size: .8rem; line-height: 1.2; }
 
+  /* Bilan d'une grille commune : solution et notes du joueur choisi côte à côte, le reste à gauche */
+  #app.screen-playing.both {
+    grid-template-columns: minmax(185px, 1fr) repeat(2, minmax(0, calc((var(--full) - 74px) * 1.2)));
+    grid-template-rows: repeat(3, auto) minmax(0, 1fr);
+  }
+  .screen-playing.both > *, .both .play > * { grid-column: 1; }
+  .screen-playing.both .players { grid-area: 1 / 2 / 2 / -1; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); align-self: center; }
+  .both .col-title { grid-row: 2; font-size: .84rem; line-height: 1.2; text-align: center; margin: 0 0 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .both .play > [data-title=probe] { grid-column: 2; }
+  .both .play > [data-title=notes] { grid-column: 3; }
+  .screen-playing.both .board-box { grid-row: 3 / -1; width: 100%; }
+  .screen-playing.both [data-for=probe] { grid-column: 2; }
+  .screen-playing.both [data-for=notes] { grid-column: 3; }
+  .both .result { grid-row: 3; }
+  .both .log-box { grid-row: 4; }
+  .both .log em { display: none; }
+  .both .log b { min-width: 0; white-space: nowrap; }
+  .both .log span { min-width: 0; }
+  .both .log li > * { padding: 3px 2px; gap: 6px; font-size: .78rem; }
+  .both .log small { display: block; margin: 0; font-size: .72rem; }
+  .both .bar h1 { font-size: 0; } /* la carte du résultat suffit ; reste lu à voix haute */
+  .both .players ~ .play .card { grid-template-columns: minmax(0, 1fr); gap: 5px; padding: 7px 9px; }
+  .both .players ~ .play .card h2 { overflow-wrap: anywhere; }
+  .both .players ~ .play .card .row { grid-area: auto; align-self: auto; }
+  .both .players ~ .play .card button { max-width: none; flex: 1 1 auto; min-height: 34px; white-space: nowrap; padding: 4px 6px; font-size: .74rem; }
+
   /* Accueil */
   .logo, .tag { display: none; }
   .screen-home { position: relative; }

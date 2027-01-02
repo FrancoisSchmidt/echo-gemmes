@@ -1,5 +1,6 @@
 import { GroupHost } from '../js/group.js';
 import { NetSession, readNotes } from '../js/session.js';
+import { LocalSession } from '../js/local.js';
 import { PIECES, pieceSet, BASE_SET, RED, BLUE, YELLOW, WHITE, CELLS } from '../js/engine/pieces.js';
 import { checkLayout, randomLayout, buildGrid, sameLayout, isLayout, cellName } from '../js/engine/board.js';
 import { sendWave, PORTS, portName, askCell } from '../js/engine/wave.js';
@@ -308,6 +309,26 @@ test('En ligne : dernier tour deux fois plus long, puis renoncement', () => {
     eq(sent.at(-1).q, { t: 'pass' });
     s.receive({ t: 'ans', g: 1, n: 1, a: {} });
     eq([s.state.winner, sent.at(-1).t, sent.at(-1).notes], [0, 'reveal', s.notes]);
+  } finally {
+    s.leave();
+    if (save === null) localStorage.removeItem('echo-gemmes.partie'); else localStorage.setItem('echo-gemmes.partie', save);
+  }
+});
+
+test('Sur un téléphone : dernier tour chronométré, après le passage', () => {
+  const save = localStorage.getItem('echo-gemmes.partie');
+  const s = new LocalSession({ first: 0, limit: 60, ext: {} });
+  try {
+    Object.assign(s, { mines: [randomLayout(BASE_SET), randomLayout(BASE_SET)], done: [true, true], stage: 'playing' });
+    s.changed();
+    s.ask({ t: 'solve', layout: structuredClone(s.theirs) });
+    eq([s.state.phase, s.timeLeft], ['last', null]);
+    s.pass();
+    eq([s.stage, s.timeLeft], ['curtain', null], 'rien ne court pendant le passage');
+    s.reveal();
+    eq(Math.round((document.hidden ? s.clock.left : s.timeLeft) / 1000), 120);
+    s.expire();
+    eq([s.state.phase, s.state.winner], ['over', 0]);
   } finally {
     s.leave();
     if (save === null) localStorage.removeItem('echo-gemmes.partie'); else localStorage.setItem('echo-gemmes.partie', save);

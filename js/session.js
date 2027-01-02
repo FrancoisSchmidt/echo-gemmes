@@ -75,11 +75,11 @@ export class Session {
     this.onchange();
   }
 
-  /** Identifie le tour chronométré ; null si le temps n'est pas compté. Le dernier tour ne l'est qu'en ligne. */
+  /** Identifie le tour chronométré ; null si le temps n'est pas compté. */
   get clockKey() {
     if (!this.limit || this.stage !== 'playing') return null;
     const { turn, phase } = this.state;
-    return (this.mode === 'net' ? phase !== 'over' : phase === 'play' && turn === this.me) ? `${this.gameNo}:${this.log.length}` : null;
+    return phase !== 'over' && (turn === this.me || this.mode === 'net') ? `${this.gameNo}:${this.log.length}` : null;
   }
 
   /** Durée du tour en cours, en secondes : le double pour répondre à une proposition exacte. */
