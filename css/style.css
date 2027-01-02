@@ -416,6 +416,7 @@ dialog p { color: var(--soft); margin-bottom: 18px; }
   .comparing .play .result, .compare .seg, .close, .compare details { grid-column: 1; min-width: 0; }
   .comparing .result { grid-row: 1; }
   .comparing .compare .seg { grid-row: 2; margin: 0 0 4px; }
+  .compare .seg button { padding-inline: 2px; font-size: .74rem; }
   .close { grid-row: 3; font-size: .84rem; line-height: 1.2; }
   .compare details { grid-row: 4; overflow-y: auto; overscroll-behavior: contain; }
   .compare summary { min-height: 0; padding: 5px 4px; font-size: .84rem; line-height: 1.2; }

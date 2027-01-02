@@ -11,7 +11,7 @@ import { playersBar, playerName, groupStatus, groupResult, proposalsHTML, lives 
 import { localName, localStatus, localResult, localCompare } from './local.js';
 import { ask } from './dialog.js';
 import { rulesDialog } from './rules.js';
-import { soundButton, toggleSound } from './alerts.js';
+import { soundButton, toggleSound, hurry } from './alerts.js';
 
 const TOOLS = `
   <button type="button" data-tool="rot">Tourner</button>
@@ -91,7 +91,7 @@ const OUTCOME = {
  */
 export function playScreen(root, session, { home }) {
   root.innerHTML = `
-    <header class="bar"><button type="button" class="back" aria-label="Accueil">‹</button><h1 class="status" role="status"></h1>${session.room ? soundButton() : ''}<button type="button" class="link" data-act="rules">Règles</button><span class="side"><span class="score"></span><span class="clock" role="timer"></span></span><i class="clockbar"></i></header>
+    <header class="bar"><button type="button" class="back" aria-label="Accueil">‹</button><h1 class="status" role="status"></h1>${session.room || session.limit ? soundButton() : ''}<button type="button" class="link" data-act="rules">Règles</button><span class="side"><span class="score"></span><span class="clock" role="timer"></span></span><i class="clockbar"></i></header>
     <div class="net"></div>
     ${session.mode === 'group' ? '<ol class="players" aria-label="Joueurs"></ol>' : ''}
     <nav class="tabs" ${session.mode === 'group' ? 'hidden' : ''}><button type="button" data-view="foe">Mine adverse</button><button type="button" data-view="mine">Ma mine</button></nav>
@@ -103,7 +103,7 @@ export function playScreen(root, session, { home }) {
       <div class="board-box" data-for="notes"></div>
       <div class="board-box" data-for="mine"></div>
       <div class="result"></div>
-      ${session.mode === 'local' ? '<div class="compare"></div>' : ''}
+      ${['local', 'net'].includes(session.mode) ? '<div class="compare"></div>' : ''}
       <div class="seg"></div>
       <div class="action"></div>
       <div class="notes">
@@ -118,8 +118,9 @@ export function playScreen(root, session, { home }) {
   const group = session.mode === 'group'; // une seule mine pour tous
   const shared = group && session.blitz; // réponses communes à tous
   const local = session.mode === 'local'; // un seul téléphone pour deux
+  const duo = local || session.mode === 'net'; // fin de partie : notes de l'un ou de l'autre face à la mine cherchée
   let view = 'foe';
-  let seat = group ? session.me : 0; // joueur dont on regarde les notes, en fin de partie
+  let seat = local ? 0 : session.me; // joueur dont on regarde les notes, en fin de partie
   let mode = 'probe'; // probe | notes : grille affichée sur téléphone
   const wide = window.matchMedia('(min-width: 900px) and (min-height: 521px)');
   let sel = null;
@@ -241,14 +242,18 @@ export function playScreen(root, session, { home }) {
     }
   }
 
+  let before = null; // temps restant à notre tour, au dernier affichage
+
   function drawClock() {
     const left = session.timeLeft;
     const mine = session.state.turn === session.me;
+    if (mine && before > 10000 && left > 0 && left <= 10000) hurry();
+    before = mine ? left : null;
     const s = left === null ? null : Math.ceil(left / 1000);
     $('.clock').textContent = s === null ? '' : s < 60 ? `${s} s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
     $('.bar').classList.toggle('late', mine && s !== null && s <= 5);
     $('.bar').classList.toggle('timed-me', mine);
-    $('.clockbar').style.width = left === null ? '0' : `${Math.min(100, left / session.limit / 10)}%`;
+    $('.clockbar').style.width = left === null ? '0' : `${Math.min(100, left / session.turnLimit / 10)}%`;
   }
 
   function action() {
@@ -256,7 +261,7 @@ export function playScreen(root, session, { home }) {
     const { turn, phase } = session.state;
     const mineTurn = turn === session.me && !session.pending;
     if (phase === 'last' && turn === session.me) {
-      box.innerHTML = `<p>L’adversaire a trouvé votre mine. C’est votre dernier tour : une proposition exacte arrache l’égalité.</p>
+      box.innerHTML = `<p>L’adversaire a trouvé votre mine. C’est votre dernier tour : une proposition exacte arrache l’égalité.${session.timeLeft !== null ? ' Vous avez deux fois le temps d’un coup.' : ''}</p>
         <div class="row"><button type="button" class="ghost" data-act="pass">Renoncer</button>${wide.matches ? '' : '<button type="button" class="main" data-act="notes">Préparer ma solution</button>'}</div>`;
       return;
     }
@@ -318,7 +323,7 @@ export function playScreen(root, session, { home }) {
       <button type="button" class="main" data-act="again" ${session.wantRematch ? 'disabled' : ''}>${again}</button></div></div>`;
   }
 
-  /** Fin de partie sur un seul téléphone : les notes d'un joueur face à la mine qu'il cherchait. */
+  /** Fin d'une partie à deux : les notes d'un joueur face à la mine qu'il cherchait. */
   function compare() {
     const box = $('.compare');
     const open = box.querySelector('details')?.open;
@@ -327,15 +332,15 @@ export function playScreen(root, session, { home }) {
       window.scrollTo(0, 0);
     }
     const { ports, cells } = knowledge(seat);
-    const notes = session.books[seat];
-    const mine = session.mines[1 - seat];
+    const notes = session.notesOf(seat) ?? NO_NOTES;
+    const mine = session.mineOf(1 - seat) ?? {}; // vide tant que la mine adverse n'est pas arrivée
     box.innerHTML = localCompare(session, seat, {
       shown, open,
       notes: boardSVG({
-        ports, cells, gems: gemList(notes.gems), marks: notes.marks, rays: rays(ports, notes.rays),
-        faces: Object.entries(notes.faces).map(([key, v]) => faceEnds(key, v)),
+        ports, cells, gems: gemList(notes.gems), marks: notes.marks, rays: rays(ports, notes.rays ?? []),
+        faces: Object.entries(notes.faces ?? {}).map(([key, v]) => faceEnds(key, v)),
       }),
-      answer: boardSVG({ ports, gems: gemList(mine), ...pathOf(mine) }),
+      answer: boardSVG({ ports, gems: gemList(mine), ...(Object.keys(mine).length ? pathOf(mine) : {}) }),
     });
     result();
   }
@@ -369,8 +374,8 @@ export function playScreen(root, session, { home }) {
     $('.net').innerHTML = netBanner(session);
     if (local) {
       $('.handoff').innerHTML = session.mustPass ? `<button type="button" class="main wide" data-act="handoff">Passer le téléphone à ${localName(session, session.foe)}</button>` : '';
-      if (over) { compare(); drawClock(); return; }
     }
+    if (duo && over) { compare(); drawClock(); return; }
     for (const b of root.querySelectorAll('[data-view]')) b.classList.toggle('on', b.dataset.view === view);
     const foe = view === 'foe';
     const showProbe = foe && (wide.matches || mode === 'probe');
@@ -432,7 +437,7 @@ export function playScreen(root, session, { home }) {
       const entry = session.log[b.dataset.log];
       shown = shown === entry ? null : entry;
       update();
-      if (shown) $(local && isOver() ? '.pair' : '.board-box:not([hidden])').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      if (shown) $(duo && isOver() ? '.pair' : '.board-box:not([hidden])').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     }
     const { act } = b.dataset;
     if (act === 'ask' && sel) {

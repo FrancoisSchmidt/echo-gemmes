@@ -1,7 +1,7 @@
 import { randomLayout, isLayout } from './engine/board.js';
-import { pieceSet, PIECES, COLS, ROWS, CELLS } from './engine/pieces.js';
+import { pieceSet } from './engine/pieces.js';
 import { answer, groupState, validQuestion, validAnswer, TRIES, TRIES_CHOICES } from './engine/game.js';
-import { Session, readLimit } from './session.js';
+import { Session, readLimit, readNotes } from './session.js';
 
 // Grille commune, de 2 à 5 joueurs : une seule mine, tirée au hasard, que tous cherchent.
 // Le téléphone de l'hôte la garde et arbitre. À chaque changement, il envoie
@@ -14,25 +14,6 @@ export const MAX_PLAYERS = 5;
 export const NAME_LENGTH = 14;
 
 export const cleanName = (name) => String(name ?? '').replace(/[\p{C}\s]+/gu, ' ').trim().slice(0, NAME_LENGTH).trim();
-
-/** Notes reçues d'un autre téléphone : ne garde que ce qui est bien formé ; null sans notes. */
-export function readNotes(ids, raw) {
-  if (!raw || typeof raw !== 'object') return null;
-  const int = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
-  const entries = (o) => (o && typeof o === 'object' ? Object.entries(o).slice(0, 400) : []);
-  const gems = entries(raw.gems).filter(([id, p]) => {
-    const shape = ids.includes(id) && p && PIECES[id].orients[p.o];
-    return shape && int(p.x, 0, COLS - shape.w) && int(p.y, 0, ROWS - shape.h);
-  }).map(([id, { o, x, y }]) => [id, { o, x, y }]);
-  const marks = entries(raw.marks).filter(([c, v]) => /^\d+$/.test(c) && c < CELLS && (v === 'x' || v === 'o'));
-  const faces = entries(raw.faces).filter(([key, v]) => {
-    const [, kind, x, y] = /^([dhv]):(\d+),(\d+)$/.exec(key) ?? [];
-    return kind && x <= COLS && y <= ROWS && (kind === 'd' ? v === '/' || v === '\\' : v === 1);
-  });
-  const rays = (Array.isArray(raw.rays) ? raw.rays : []).slice(0, 100).filter((ray) => Array.isArray(ray) && ray.length > 1 && ray.length < 200
-    && ray.every((p) => Array.isArray(p) && p.length === 2 && int(p[0], -1, COLS) && int(p[1], -1, ROWS)));
-  return { gems: Object.fromEntries(gems), marks: Object.fromEntries(marks), rays, faces: Object.fromEntries(faces) };
-}
 
 const SECRET = ['wave', 'cell'];
 const movesOf = (log, i) => log.filter((e) => e.by === i).length;

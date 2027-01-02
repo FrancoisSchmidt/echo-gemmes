@@ -23,6 +23,10 @@ export class LocalSession extends Session {
 
   get notes() { return this.books[this.me]; }
 
+  notesOf(i) { return this.books[i]; }
+
+  mineOf(i) { return this.mines[i]; }
+
   get placed() { return this.done[0] && this.done[1]; }
 
   reset(first) {

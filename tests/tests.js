@@ -1,4 +1,5 @@
-import { GroupHost, readNotes } from '../js/group.js';
+import { GroupHost } from '../js/group.js';
+import { NetSession, readNotes } from '../js/session.js';
 import { PIECES, pieceSet, BASE_SET, RED, BLUE, YELLOW, WHITE, CELLS } from '../js/engine/pieces.js';
 import { checkLayout, randomLayout, buildGrid, sameLayout, isLayout, cellName } from '../js/engine/board.js';
 import { sendWave, PORTS, portName, askCell } from '../js/engine/wave.js';
@@ -293,6 +294,26 @@ test('Arbitre : réponses privées en normal, communes en Blitz', () => {
     }
   }
 });
+test('En ligne : dernier tour deux fois plus long, puis renoncement', () => {
+  const save = localStorage.getItem('echo-gemmes.partie');
+  const sent = [];
+  const s = new NetSession({ me: 1, first: 0, limit: 60, ext: {} }, { send: (m) => sent.push(m), close() {} });
+  try {
+    Object.assign(s, { mine: randomLayout(BASE_SET), stage: 'playing' });
+    s.changed();
+    eq(s.turnLimit, 60);
+    s.receive({ t: 'ask', g: 1, n: 0, q: { t: 'solve', layout: structuredClone(s.mine) } });
+    eq([s.state.phase, s.turnLimit, Math.round(s.timeLeft / 1000)], ['last', 120, 120]);
+    s.expire();
+    eq(sent.at(-1).q, { t: 'pass' });
+    s.receive({ t: 'ans', g: 1, n: 1, a: {} });
+    eq([s.state.winner, sent.at(-1).t, sent.at(-1).notes], [0, 'reveal', s.notes]);
+  } finally {
+    s.leave();
+    if (save === null) localStorage.removeItem('echo-gemmes.partie'); else localStorage.setItem('echo-gemmes.partie', save);
+  }
+});
+
 test('Proposition : une seule erreur suffit à la rendre fausse', () => {
   const l = randomLayout(BASE_SET);
   eq(answer(l, { t: 'solve', layout: structuredClone(l) }).ok, true);

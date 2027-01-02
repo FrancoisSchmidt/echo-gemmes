@@ -1,4 +1,4 @@
-import { pieceSet } from './engine/pieces.js';
+import { pieceSet, PIECES, COLS, ROWS, CELLS } from './engine/pieces.js';
 import { randomLayout, isLayout } from './engine/board.js';
 import { answer, gameState, canPlay, validQuestion, validAnswer } from './engine/game.js';
 import { Brain } from './ai/solver.js';
@@ -6,7 +6,7 @@ import { commitTo, newSalt } from './net/protocol.js';
 
 const SAVE = 'echo-gemmes.partie';
 const FIELDS = ['mode', 'level', 'ext', 'gameNo', 'first', 'me', 'stage', 'mine', 'theirs', 'notes', 'log', 'pending',
-  'limit', 'salt', 'commit', 'theirCommit', 'wantRematch', 'theyWantRematch', 'verdict', 'score', 'code', 'token'];
+  'limit', 'salt', 'commit', 'theirCommit', 'wantRematch', 'theyWantRematch', 'verdict', 'theirNotes', 'score', 'code', 'token'];
 
 export const loadSave = () => {
   try { return JSON.parse(localStorage.getItem(SAVE)); } catch { return null; }
@@ -19,6 +19,25 @@ export const LIMIT_MIN = 5;
 export const LIMIT_MAX = 600;
 export const LIMIT = 30;
 export const readLimit = (v) => (Number.isInteger(v) && v >= LIMIT_MIN && v <= LIMIT_MAX ? v : 0);
+
+/** Notes reçues d'un autre téléphone : ne garde que ce qui est bien formé ; null sans notes. */
+export function readNotes(ids, raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const int = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
+  const entries = (o) => (o && typeof o === 'object' ? Object.entries(o).slice(0, 400) : []);
+  const gems = entries(raw.gems).filter(([id, p]) => {
+    const shape = ids.includes(id) && p && PIECES[id].orients[p.o];
+    return shape && int(p.x, 0, COLS - shape.w) && int(p.y, 0, ROWS - shape.h);
+  }).map(([id, { o, x, y }]) => [id, { o, x, y }]);
+  const marks = entries(raw.marks).filter(([c, v]) => /^\d+$/.test(c) && c < CELLS && (v === 'x' || v === 'o'));
+  const faces = entries(raw.faces).filter(([key, v]) => {
+    const [, kind, x, y] = /^([dhv]):(\d+),(\d+)$/.exec(key) ?? [];
+    return kind && x <= COLS && y <= ROWS && (kind === 'd' ? v === '/' || v === '\\' : v === 1);
+  });
+  const rays = (Array.isArray(raw.rays) ? raw.rays : []).slice(0, 100).filter((ray) => Array.isArray(ray) && ray.length > 1 && ray.length < 200
+    && ray.every((p) => Array.isArray(p) && p.length === 2 && int(p[0], -1, COLS) && int(p[1], -1, ROWS)));
+  return { gems: Object.fromEntries(gems), marks: Object.fromEntries(marks), rays, faces: Object.fromEntries(faces) };
+}
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const coin = () => (Math.random() < 0.5 ? 0 : 1);
@@ -45,7 +64,7 @@ export class Session {
   reset(first) {
     Object.assign(this, {
       first, stage: 'placing', mine: {}, theirs: null, notes: { gems: {}, marks: {}, rays: [], faces: {} }, log: [], pending: null,
-      salt: null, commit: null, theirCommit: null, wantRematch: false, theyWantRematch: false, verdict: null,
+      salt: null, commit: null, theirCommit: null, wantRematch: false, theyWantRematch: false, verdict: null, theirNotes: null,
     });
   }
 
@@ -56,12 +75,15 @@ export class Session {
     this.onchange();
   }
 
-  /** Identifie le tour chronométré ; null si le temps n'est pas compté. Le dernier tour ne l'est jamais. */
+  /** Identifie le tour chronométré ; null si le temps n'est pas compté. Le dernier tour ne l'est qu'en ligne. */
   get clockKey() {
     if (!this.limit || this.stage !== 'playing') return null;
     const { turn, phase } = this.state;
-    return phase === 'play' && (turn === this.me || this.mode === 'net') ? `${this.gameNo}:${this.log.length}` : null;
+    return (this.mode === 'net' ? phase !== 'over' : phase === 'play' && turn === this.me) ? `${this.gameNo}:${this.log.length}` : null;
   }
+
+  /** Durée du tour en cours, en secondes : le double pour répondre à une proposition exacte. */
+  get turnLimit() { return this.state.phase === 'last' ? this.limit * 2 : this.limit; }
 
   /** Lance le temps au début d'un tour, l'arrête à la fin. */
   syncClock() {
@@ -69,7 +91,7 @@ export class Session {
     if (key === (this.clock?.key ?? null)) return;
     clearTimeout(this.clock?.timer);
     this.clock = key === null ? null : { key };
-    if (key !== null) this.runClock(this.limit * 1000);
+    if (key !== null) this.runClock(this.turnLimit * 1000);
   }
 
   runClock(left) {
@@ -89,8 +111,11 @@ export class Session {
   /** Délai de tolérance avant de passer le tour. */
   get grace() { return 0; }
 
-  /** Chaque téléphone ne passe que son propre tour. */
-  expire() { if (!this.dead && this.state.turn === this.me) this.ask({ t: 'skip' }); }
+  /** Chaque téléphone ne passe que son propre tour ; laisser filer le dernier, c'est y renoncer. */
+  expire() {
+    const { turn, phase } = this.state;
+    if (!this.dead && turn === this.me) this.ask({ t: phase === 'last' ? 'pass' : 'skip' });
+  }
 
   /** La page passe en arrière-plan ou en revient. */
   away(hidden) {
@@ -211,6 +236,11 @@ export class NetSession extends Session {
 
   get isHost() { return this.me === 0; }
 
+  /** Notes et mine d'un joueur ; celles de l'adversaire n'arrivent qu'à la fin, null avant. */
+  notesOf(i) { return i === this.me ? this.notes : this.theirNotes; }
+
+  mineOf(i) { return i === this.me ? this.mine : this.theirs; }
+
   send(t, body = {}) { this.room.send({ t, g: this.gameNo, ...body }); }
 
   /** À appeler à chaque (re)connexion : renvoie tout ce qui a pu se perdre. */
@@ -243,7 +273,7 @@ export class NetSession extends Session {
     this.send('ask', { n: this.log.length, q });
   }
 
-  reveal() { this.send('reveal', { layout: this.mine, salt: this.salt }); }
+  reveal() { this.send('reveal', { layout: this.mine, salt: this.salt, notes: this.notes }); }
 
   rematch() {
     this.wantRematch = true;
@@ -307,7 +337,7 @@ export class NetSession extends Session {
   }
 
   /** Fin de partie : la mine révélée doit correspondre à l'empreinte et aux réponses. */
-  async onReveal({ layout, salt }) {
+  async onReveal({ layout, salt, notes }) {
     if (this.theirs || this.stage !== 'playing' || this.state.phase !== 'over' || !isLayout(layout, this.ids)) return;
     const game = this.gameNo;
     const sealed = this.theirCommit === await commitTo(layout, String(salt));
@@ -315,6 +345,7 @@ export class NetSession extends Session {
     const honest = this.log.filter((e) => e.by === this.me)
       .every(({ q, a }) => JSON.stringify(answer(layout, q)) === JSON.stringify(a));
     this.theirs = layout;
+    this.theirNotes = readNotes(this.ids, notes);
     this.verdict = sealed && honest ? 'ok' : 'bad';
     this.changed();
   }

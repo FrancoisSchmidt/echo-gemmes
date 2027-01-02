@@ -50,21 +50,30 @@ async function unlock() {
 }
 for (const type of ['pointerup', 'keydown']) document.addEventListener(type, unlock, true);
 
-function chime() {
+function play(notes, type, length) {
   if (!soundOn() || audio?.state !== 'running') return;
-  [[659, 0], [988, 0.13]].forEach(([freq, delay]) => {
+  notes.forEach(([freq, delay]) => {
     const at = audio.currentTime + delay;
     const tone = audio.createOscillator();
     const volume = audio.createGain();
-    tone.type = 'triangle';
+    tone.type = type;
     tone.frequency.value = freq;
     volume.gain.setValueAtTime(0.0001, at);
     volume.gain.exponentialRampToValueAtTime(0.22, at + 0.015);
-    volume.gain.exponentialRampToValueAtTime(0.0001, at + 0.4);
+    volume.gain.exponentialRampToValueAtTime(0.0001, at + length);
     tone.connect(volume).connect(audio.destination);
     tone.start(at);
-    tone.stop(at + 0.42);
+    tone.stop(at + length + 0.02);
   });
+}
+
+/** « À vous de jouer » : deux notes qui montent. */
+const chime = () => play([[659, 0], [988, 0.13]], 'triangle', 0.4);
+
+/** Le temps presse : trois coups brefs et graves. */
+export function hurry() {
+  navigator.vibrate?.([50, 60, 50, 60, 50]);
+  play([[392, 0], [392, 0.18], [392, 0.36]], 'square', 0.12);
 }
 
 export function toggleSound() {
@@ -74,7 +83,7 @@ export function toggleSound() {
 
 export function soundButton() {
   const on = soundOn();
-  return `<button type="button" class="link sound" data-act="sound" aria-label="Son quand vient votre tour" aria-pressed="${on}" title="${on ? 'Couper le son' : 'Activer le son'}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7.5v5h3l4 3.5V4L6 7.5z"/><path d="${on ? 'M13 7.3a4 4 0 0 1 0 5.4M15.4 5a7.2 7.2 0 0 1 0 10' : 'm13 7.8 4.4 4.4m0-4.4L13 12.2'}"/></svg></button>`;
+  return `<button type="button" class="link sound" data-act="sound" aria-label="Sons de la partie" aria-pressed="${on}" title="${on ? 'Couper le son' : 'Activer le son'}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7.5v5h3l4 3.5V4L6 7.5z"/><path d="${on ? 'M13 7.3a4 4 0 0 1 0 5.4M15.4 5a7.2 7.2 0 0 1 0 10' : 'm13 7.8 4.4 4.4m0-4.4L13 12.2'}"/></svg></button>`;
 }
 
 // --- Suivi de la partie ----------------------------------------------------

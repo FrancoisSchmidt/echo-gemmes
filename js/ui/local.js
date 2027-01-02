@@ -75,29 +75,44 @@ export function localResult(session) {
 
 /** Combien de gemmes notées sont exactement à leur place. */
 function closeness(session, by) {
-  const { gems } = session.books[by];
-  const mine = session.mines[1 - by];
-  const placed = Object.keys(gems).length;
-  const good = wellPlaced(session.ids, gems, mine).length;
+  const notes = session.notesOf(by);
+  const mine = session.mineOf(1 - by);
+  if (!notes) return 'Notes adverses non reçues';
+  if (!mine) return 'En attente de la mine adverse…';
+  const placed = Object.keys(notes.gems).length;
+  const good = wellPlaced(session.ids, notes.gems, mine).length;
   if (!placed) return 'Aucune gemme notée';
   if (!good) return `Aucune gemme bien placée sur ${session.ids.length}`;
   return `${good} gemme${good > 1 ? 's' : ''} bien placée${good > 1 ? 's' : ''} sur ${session.ids.length}`;
 }
 
+/** Textes du bilan : par prénom sur un seul téléphone, « vous » et l'adversaire en ligne. */
+function compareNames(session, by) {
+  if (session.mode === 'local') {
+    return { seats: [0, 1].map((i) => [i, localName(session, i)]), notes: `Notes de ${localName(session, by)}`, mine: `Mine de ${localName(session, 1 - by)}`, log: 'Ses réponses' };
+  }
+  const own = by === session.me;
+  return {
+    seats: [[session.me, 'Mes notes'], [session.foe, 'Notes adverses']],
+    notes: own ? 'Mes notes' : 'Notes adverses', mine: own ? 'Mine adverse' : 'Ma mine', log: own ? 'Mes réponses' : 'Ses réponses',
+  };
+}
+
 /** Bilan d'un joueur : ses notes, la mine qu'il cherchait, et ses réponses repliées. */
 export function localCompare(session, by, { notes, answer, shown, open }) {
+  const names = compareNames(session, by);
   const list = session.log.map((e, i) => ({ e, i })).filter(({ e }) => e.by === by && e.q.t !== 'pass').reverse();
   const rows = list.map(({ e, i }) => {
     const inner = `<i style="background:${answerHex(e.q, e.a) ?? 'transparent'}"></i><b>${questionText(e.q)}</b><span>${answerText(e.q, e.a)}</span>`;
     return `<li>${e.q.t === 'wave' ? `<button type="button" data-log="${i}" class="${shown === e ? 'on' : ''}">${inner}<em>trajet</em></button>` : `<div>${inner}</div>`}</li>`;
   }).join('');
-  return `<div class="seg" role="group" aria-label="Joueur affiché">${[0, 1].map((i) => `<button type="button" data-seat="${i}" class="${i === by ? 'on' : ''}" aria-pressed="${i === by}">${localName(session, i)}</button>`).join('')}</div>
+  return `<div class="seg" role="group" aria-label="Joueur affiché">${names.seats.map(([i, name]) => `<button type="button" data-seat="${i}" class="${i === by ? 'on' : ''}" aria-pressed="${i === by}">${name}</button>`).join('')}</div>
   <section>
     <p class="close">${closeness(session, by)}</p>
     <div class="pair">
-      <figure><figcaption>Notes de ${localName(session, by)}</figcaption>${notes}</figure>
-      <figure><figcaption>Mine de ${localName(session, 1 - by)}</figcaption>${answer}</figure>
+      <figure><figcaption>${names.notes}</figcaption>${notes}</figure>
+      <figure><figcaption>${names.mine}</figcaption>${answer}</figure>
     </div>
-    ${rows ? `<details ${open ? 'open' : ''}><summary>Ses réponses (${list.length})</summary><ol class="log">${rows}</ol></details>` : ''}
+    ${rows ? `<details ${open ? 'open' : ''}><summary>${names.log} (${list.length})</summary><ol class="log">${rows}</ol></details>` : ''}
   </section>`;
 }

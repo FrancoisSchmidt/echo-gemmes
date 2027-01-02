@@ -45,7 +45,7 @@ Le téléphone de l'hôte garde la mine et arbitre : si l'hôte quitte, la parti
 
 ## Temps par coup
 
-Chaque coup est limité à 30 secondes ; le tour passe ensuite au joueur suivant. Le réglage se fait en préparant la partie (1v1 ou salon) : sans limite, 15 s, 30 s, 1 min, ou une durée au choix de 5 secondes à 10 minutes. Contre l'IA, le temps n'est pas compté. Sur un seul téléphone, il s'arrête quand on quitte la page.
+Chaque coup est limité à 30 secondes ; le tour passe ensuite au joueur suivant. Le réglage se fait en préparant la partie (1v1 ou salon) : sans limite, 15 s, 30 s, 1 min, ou une durée au choix de 5 secondes à 10 minutes. Contre l'IA, le temps n'est pas compté. Sur un seul téléphone, il s'arrête quand on quitte la page. Un son prévient quand il reste 10 secondes. En 1v1 à deux téléphones, le dernier tour (après une proposition exacte de l'adversaire) dure deux fois le temps d'un coup.
 
 ## Lancer en local
 
